@@ -5,7 +5,7 @@ import {
   download, csv, BANDS,
 } from "./core.js";
 import { lineChart, stackChart, hbars, buckets } from "./charts.js";
-import { demoBanner, toolName } from "./pages-agents.js";
+import { toolName } from "./pages-agents.js";
 
 const ui = { range: "all", auditQ: "" };
 const secs = x => (new Date(x.updated_at) - new Date(x.created_at)) / 1000;
@@ -16,7 +16,6 @@ export function analytics({ rerender }) {
   const d = store.data, ex = need("/api/executions"), hist = need("/api/history");
   const metrics = can("metrics:read") ? need("/api/metrics") : null;
   const body = el("div", "stack");
-  body.append(demoBanner());
   const base = { title: "Analytics", lede: "Computed from the executions, evaluations and receipts this server has stored.", crumbs: [], actions: [segmented("Period", RANGES, ui.range, v => { ui.range = v; rerender(); })], body };
   if (ex?.error) { body.append(errorState(ex.error, rerender)); return base; }
   if (!ex || !hist) { body.append(skeleton(true)); return base; }
@@ -96,7 +95,6 @@ const ENDPOINTS = [
 export function developers() {
   const d = store.data, origin = location.origin;
   const body = el("div", "stack");
-  body.append(demoBanner());
   const rows = Object.entries(d.agents || {}).map(([name, address]) => ({ name, address }));
   body.append(el("section", "card flush", el("div", "card-head", el("h2", {}, "Agent addresses"), el("p", "muted small", d.mode === "live" ? "Message these on ASI:One or from any uAgent that speaks the chat protocol." : "Demo mode runs the agents inside this server. These addresses are not reachable on ASI:One.")),
     table({ label: "North Star agent addresses", pageSize: 0, empty: "This server did not report any agent address.", columns: [
@@ -116,7 +114,6 @@ export function admin({ rerender }) {
   const d = store.data;
   const body = el("div", "stack");
   if (!can("audit:read")) return { title: "Administration", crumbs: [], body: emptyState("Administrators only", "Your role does not include the audit log or access settings.") };
-  body.append(demoBanner());
   const audit = need("/api/audit"), metrics = need("/api/metrics");
   const facts = el("dl", "kv");
   facts.append(el("dt", {}, "Signed in as"), el("dd", {}, d.user.id || "local user"), el("dt", {}, "Role"), el("dd", {}, d.user.role), el("dt", {}, "Access keys"), el("dd", {}, d.user.auth ? "Required for every request" : "Not required. Anyone who can reach this server is an administrator."), el("dt", {}, "Mode"), el("dd", {}, d.mode === "live" ? "Live agents" : "Demo data"));

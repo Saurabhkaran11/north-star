@@ -6,7 +6,7 @@ import {
   copyButton, renderReply, receipt, progress, modal, download,
 } from "./core.js";
 import { partsOf, timeline, last } from "./job.js";
-import { demoBanner, toolName } from "./pages-agents.js";
+import { toolName } from "./pages-agents.js";
 import { drafts, tabs, bind, noAsk, samples, submitButton, failed } from "./pages-tools.js";
 
 const ui = { exState: "all", exTool: "all" };
@@ -70,7 +70,6 @@ function outcome(job) {
 }
 function jobPage(id, rerender) {
   const crumbs = [{ label: "Broker", href: "#/broker" }], body = el("div", "stack"), known = store.views[id];
-  body.append(...[demoBanner()].filter(Boolean));
   watch(id);
   if (!known?.value) {
     if (known?.error) body.append(known.error.status === 404
@@ -129,7 +128,7 @@ function executionTable(rows) {
 export function broker({ parts, rerender }) {
   if (parts[1] === "job" && parts[2]) return jobPage(parts[2], rerender);
   const tab = parts[1] || "", d = drafts.broker, data = store.data, body = el("div", "stack");
-  body.append(...[demoBanner(), tabs("broker", [["", "New job"], ["receipts", `Receipts${data.jobs.length ? " (" + data.jobs.length + ")" : ""}`], ["executions", "Executions"]], tab)].filter(Boolean));
+  body.append(...[tabs("broker", [["", "New job"], ["receipts", `Receipts${data.jobs.length ? " (" + data.jobs.length + ")" : ""}`], ["executions", "Executions"]], tab)].filter(Boolean));
   const base = { title: "Broker", lede: "Give it a need and a budget. It hires the best-scoring agents, checks their work, and returns one result with a receipt.", crumbs: [], body };
   const ex = tab === "receipts" ? null : need("/api/executions"), executions = ex?.value?.executions || [];
 

@@ -9,8 +9,6 @@ import { lineChart, stackChart, sparkline, buckets } from "./charts.js";
 const ui = { range: "all", q: "", status: "all", sort: "score", maxPrice: "", listBand: "all", listQ: "", picked: new Set() };
 const TOOL_NAMES = { "northstar-inspector": "Inspector", "northstar-listing-doctor": "Listing Doctor", "northstar-doctor": "Listing Doctor", "northstar-broker": "Broker", web: "Web app" };
 export const toolName = agent => TOOL_NAMES[agent] || agent || "Unknown";
-export const demoBanner = () => (store.data?.mode === "demo"
-  ? el("p", { class: "banner", role: "note" }, "Demo data. These are sample agents graded by an offline stand-in, not real marketplace results.") : null);
 const rangePicker = rerender => segmented("Period", RANGES, ui.range, v => { ui.range = v; rerender(); });
 const duration = x => (new Date(x.updated_at) - new Date(x.created_at)) / 1000;
 const historyOf = address => need("/api/history")?.value?.history?.[address] || [];
@@ -20,7 +18,6 @@ export function overview({ rerender }) {
   const d = store.data, all = agents();
   const ex = need("/api/executions"), hist = need("/api/history");
   const body = el("div", "stack");
-  body.append(demoBanner());
   const runs = (ex?.value?.executions || []).filter(x => inRange(x.created_at, ui.range));
   const jobs = d.jobs.filter(j => inRange(j.created_at, ui.range));
   const cards = Object.values(hist?.value?.history || {}).flat().filter(c => inRange(c.created_at, ui.range));
@@ -121,7 +118,6 @@ const matchText = (a, q) => !q || [a.name, a.creator, a.capability, a.card?.clai
 export function marketplace({ rerender }) {
   const listed = agents().filter(a => a.listed);
   const body = el("div", "stack");
-  body.append(demoBanner());
   if (!listed.length) {
     body.append(emptyState("No agents are listed for hire", "The marketplace shows the agents in the Broker's registry. Add the agents you bought to data/registry.json (name, address, creator, capability, price) and they appear here with their test scores.", linkButton("See every tested agent", "#/agents")));
     return { title: "Marketplace", lede: "Agents the Broker can hire, with what they cost and how they tested.", crumbs: [], body };
@@ -144,7 +140,6 @@ export function marketplace({ rerender }) {
 export function agentList({ rerender }) {
   const all = agents();
   const body = el("div", "stack");
-  body.append(demoBanner());
   if (!all.length) {
     body.append(emptyState("No agent is known yet", "Agents appear here once the Inspector has tested them or they are added to the Broker's registry.", linkButton("Test the first one", "#/inspector", "primary")));
     return { title: "Agents", lede: "Every agent North Star knows about, tested or not.", crumbs: [], body };
@@ -198,7 +193,6 @@ export function profile({ parts, rerender }) {
   const cards = historyOf(address);
   const jobs = store.data.jobs.filter(j => (j.hires || []).some(h => h.name === a.name));
   const body = el("div", "stack");
-  body.append(demoBanner());
   const facts = el("dl", "kv");
   facts.append(el("dt", {}, "Address"), el("dd", {}, el("code", {}, a.address), " ", copyButton("Copy", a.address, "link")));
   if (a.listed) facts.append(el("dt", {}, "Creator"), el("dd", {}, a.creator || "Not stated"), el("dt", {}, "Price"), el("dd", {}, a.price === 0 ? "Free" : `${num(a.price)} credits`), el("dt", {}, "Capability"), el("dd", {}, a.capability || "Not stated"));
@@ -249,5 +243,5 @@ export function compare({ parts }) {
       const top = value ? best(value, low) : null;
       return el("tr", {}, el("th", { scope: "row" }, label), picked.map(a => el("td", {}, cell(a), value && top != null && value(a) === top && picked.filter(p => value(p) === top).length === 1 ? [" ", badge("Best", "pass")] : null)));
     })));
-  return { title: "Compare agents", lede: "The same measurements for each agent, side by side. \"Best\" marks a clear lead on that row.", crumbs, body: el("div", "stack", demoBanner(), el("div", "table-wrap", t)) };
+  return { title: "Compare agents", lede: "The same measurements for each agent, side by side. \"Best\" marks a clear lead on that row.", crumbs, body: el("div", "stack", el("div", "table-wrap", t)) };
 }

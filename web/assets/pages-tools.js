@@ -4,7 +4,7 @@ import {
   badge, evidence, table, emptyState, errorState, skeleton, card, linkButton, field, validate,
   copyButton, renderReply, progress, modal, toast, download, csv,
 } from "./core.js";
-import { demoBanner, exportButtons, historyTable } from "./pages-agents.js";
+import { exportButtons, historyTable } from "./pages-agents.js";
 
 export const drafts = {
   inspector: { address: "", claim: "", prompt: "", runs: 2, cases: 2, auto: false },
@@ -60,7 +60,7 @@ export function inspector({ parts, query, rerender }) {
   const wanted = query.get("address");
   if (wanted && wanted !== ui.prefilled) { ui.prefilled = wanted; d.address = wanted; const a = agents().find(x => x.address === wanted); if (a && !d.claim) d.claim = a.capability || a.card?.claim || ""; if (a?.card && !d.prompt) d.prompt = a.card.test_prompt || ""; }
   const body = el("div", "stack");
-  body.append(demoBanner(), tabs("inspector", [["", "New evaluation"], ["history", "History"], ["suites", "Saved suites"], ["method", "Scoring method"]], tab));
+  body.append(tabs("inspector", [["", "New evaluation"], ["history", "History"], ["suites", "Saved suites"], ["method", "Scoring method"]], tab));
   const base = { title: "Inspector", lede: "Send an agent a test message and score what comes back. Every point is traceable to a measurement.", crumbs: [], body };
 
   if (tab === "method") { body.append(method()); return base; }
@@ -188,7 +188,7 @@ function doctorResult(listing, reply) {
 export function doctor({ parts, rerender }) {
   const tab = parts[1] || "", d = drafts.doctor;
   const body = el("div", "stack");
-  body.append(demoBanner(), tabs("doctor", [["", "Optimize a listing"], ["history", "History"]], tab));
+  body.append(tabs("doctor", [["", "Optimize a listing"], ["history", "History"]], tab));
   const base = { title: "Listing Doctor", lede: "Rewrite a listing so buyers understand it, and see which claims a test supports.", crumbs: [], body };
   if (tab === "history") {
     body.append(el("p", "muted", "Rewrites from this browser session. The Listing Doctor also keeps numbered versions per listing on the server."));

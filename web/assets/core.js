@@ -447,7 +447,8 @@ export function drawer(title, body) { const d = modal(title, body); d.classList.
 
 /** Short explanations on hover, focus and touch. Anything can carry `data-tip`. Escape hides it. */
 let tipFor = null;
-const tooltip = el("div", { class: "tooltip", role: "tooltip", hidden: true });
+// Hidden from screen readers because whatever carries a tip also says it: in its name, or in hidden text.
+const tooltip = el("div", { class: "tooltip", "aria-hidden": "true", hidden: true });
 function showTip(node) {
   if (node === tipFor) return;
   tipFor = node; tooltip.hidden = !node; if (!node) return;
@@ -483,7 +484,7 @@ export const SOURCES = {
   model: ["Language model's opinion", "ai", "Written or judged by a language model. It can be wrong."],
   recorded: ["Recorded by the Broker", "live", "Taken from the stored steps and receipts of real jobs."],
 };
-export const source = kind => { const [label, tone, words] = SOURCES[kind]; return tip(badge(label, tone), words); };
+export const source = kind => { const [label, tone, words] = SOURCES[kind]; const b = badge(label, tone); b.append(el("span", "sr", ". " + words)); return tip(b, words); };
 
 export function progress(text, started) {
   const clock = el("span", "muted small");

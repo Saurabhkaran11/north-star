@@ -22,22 +22,25 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path class="mark" d="M12 .5l2.1 9.9 7.4 2.1-7.4 2.1L12 23.5l-2.1-8.9-7.4-2.1 7.4-2.1z"/></svg>
       <span class="label">North Star</span>
     </a>
-    <nav aria-label="Main"><ul id="nav"></ul></nav>
+    <button class="icon side-close" type="button" id="side-close" aria-label="Close navigation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <nav aria-label="Main" id="nav"></nav>
     <div class="side-foot"><button type="button" id="collapse" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span class="label">Collapse</span></button></div>
   </aside>
   <div class="main">
     <header class="topbar">
       <button class="icon menu-toggle" type="button" id="menu" aria-label="Open navigation" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-      <nav aria-label="Breadcrumb" style="flex:1;min-width:0"><ol class="crumbs" id="crumbs"></ol></nav>
+      <nav aria-label="Breadcrumb"><ol class="crumbs" id="crumbs"></ol></nav>
       <span id="mode"></span>
-      <button class="searchbtn" type="button" id="search" title="Search agents, jobs and pages" aria-keyshortcuts="Meta+K Control+K"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span class="label">Search</span><kbd id="search-key">Ctrl K</kbd></button>
-      <div class="pop-anchor"><button class="icon" type="button" id="bell" aria-label="Notifications" aria-expanded="false" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15zM10 20.5h4"/></svg></button><div class="pop" id="bell-pop" hidden></div></div>
-      <div class="pop-anchor"><button class="icon" type="button" id="account" aria-label="Account" aria-expanded="false" aria-haspopup="true"><span class="avatar" id="avatar" aria-hidden="true">N</span></button><div class="pop" id="account-pop" hidden></div></div>
+      <button class="searchbtn" type="button" id="search" aria-keyshortcuts="Meta+K Control+K"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span class="label">Search</span><kbd id="search-key">Ctrl K</kbd></button>
+      <div class="pop-anchor wide-only"><button class="icon" type="button" id="theme" aria-label="Theme" aria-expanded="false" aria-controls="theme-pop" data-tip="Theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20a8 8 0 100-16 8 8 0 000 16zM12 4v16M12 8h5.5M12 12h8M12 16h5.5"/></svg></button><div class="pop" id="theme-pop" hidden></div></div>
+      <div class="pop-anchor wide-only"><button class="icon" type="button" id="help" aria-label="Help" aria-expanded="false" aria-controls="help-pop" data-tip="Help"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 100-18 9 9 0 000 18zM9.6 9.5a2.5 2.5 0 114 2c-.9.6-1.6 1.1-1.6 2.2M12 16.8v.1"/></svg></button><div class="pop" id="help-pop" hidden></div></div>
+      <div class="pop-anchor"><button class="icon" type="button" id="bell" aria-label="Notifications" aria-expanded="false" aria-controls="bell-pop" data-tip="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15zM10 20.5h4"/></svg></button><div class="pop" id="bell-pop" hidden></div></div>
+      <div class="pop-anchor"><button class="icon" type="button" id="account" aria-label="Account" aria-expanded="false" aria-controls="account-pop" data-tip="Account"><span class="avatar" id="avatar" aria-hidden="true">N</span></button><div class="pop" id="account-pop" hidden></div></div>
     </header>
     <main class="content" id="main" tabindex="-1">
       <noscript><p>North Star needs JavaScript to show its data.</p></noscript>
     </main>
-    <footer class="foot">Scores come from automated tests and a language model's opinion. They are evidence, not a guarantee.</footer>
+    <footer class="foot">Scores come from automated tests and a language model's opinion. They are evidence, not a guarantee. <a class="link" href="/">About North Star</a></footer>
   </div>
 </div>
 <div class="toasts" id="toasts"></div>

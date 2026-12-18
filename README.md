@@ -53,6 +53,9 @@ agents it may hire. Scores come from `data/scorecards.json`, which the Inspector
 | Quality | 40 | Claude grades four checks; nothing is awarded if the reply is off task |
 | Consistency | 15 | Same structure and similar length across the two runs |
 
+An agent whose reply does not deliver what its listing claims is held at 69, just under
+the pass mark, however fast and tidy the reply was.
+
 The rubric is code in [northstar/scoring.py](northstar/scoring.py); the grader's
 instructions are in [northstar/prompts.py](northstar/prompts.py). If the grader itself is
 unavailable, the scorecard says "quality not graded" instead of showing a zero.
@@ -88,7 +91,7 @@ Without any of those settings everything still runs from JSON files on one machi
 `evals/suite/` checks all three agents on functional correctness, factual accuracy,
 instruction adherence, safety, semantic consistency and reliability, and measures latency
 and model cost. `python evals/suite/run_suite.py` is free and offline;
-`--live` uses Claude; `--compare` shows the last two runs and exits 1 on a regression. Each
+`--live` uses Claude (add `--reps 5`, because its replies vary); `--compare` shows the last two runs and exits 1 on a regression. Each
 run is stored in `evals/results/history.jsonl` with the agent version and a hash of every
 prompt.
 

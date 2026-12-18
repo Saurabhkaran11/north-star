@@ -10,8 +10,8 @@ Baseline: commit `f1ea293`. Every number below came from a command that was run 
 production-shaped: the defects found in the audit are fixed and proven by tests, it runs on
 PostgreSQL with migrations, access is controlled, and every execution is traceable. What
 still stands between it and a production launch is listed under "Not done" and is real:
-the paths that need Claude and Agentverse have not been exercised with the new code, there
-has been no load test or independent security review, and CI has not yet run on GitHub.
+Agentverse delivery has not been exercised with the new code, and there
+has been no load test or independent security review.
 
 ## Numbers
 
@@ -28,7 +28,7 @@ has been no load test or independent security review, and CI has not yet run on 
 | Traceability | none | correlation id through web, gateway, agent, model call, log, audit, execution record |
 | Model usage and cost | discarded | counted per agent and purpose |
 | Evaluation | 1 grader eval (26 cases) | plus a 28-case suite over 3 agents and 6 graded dimensions, with latency and cost measured; 21 run offline, 7 need the real model |
-| CI | none | workflow written (not yet run on GitHub) |
+| CI | none | GitHub Actions; first run passed on pull request #4 (PostgreSQL 16 service) |
 | Lint | none | `ruff --select E9,F`: clean |
 | Dependencies | ranges only | ranges plus `requirements.lock` |
 
@@ -85,7 +85,7 @@ PostgreSQL.
 | A1 | Scorecard history | `test_scorecard_history_and_latest`, `test_history_and_trend_after_a_second_test` |
 | A2 | Token and cost metrics | `test_llm_usage_and_cost_are_tracked_per_agent` |
 | A3, A4 | One shared pipeline (`chat.process`) for all agents | **Partly.** The sample agents and scripts still carry their own small copies; left alone because they work (rule 1). |
-| A5 | Lock file and CI workflow | Lock file generated from the tested environment. CI not yet run. |
+| A5 | Lock file and CI workflow | Lock file generated from the tested environment. CI passed on its first run (PR #4). |
 | A6 | Settings read at import | **Not changed.** Tests patch the values instead. |
 
 ## Bugs found by the new tests in the new code
@@ -134,18 +134,43 @@ and say nothing about production latency.
 | Browser (Chromium) at 1280, 390 and 320 px | three tools work, no page errors, no overflow |
 | Sign-in form in a browser with throwaway keys | form shown, wrong key refused, viewer and operator sign in, viewer gets 403 on a tool, key never in the URL or page; an operator tool run with a key verified over HTTP |
 | `ruff check --select E9,F` | clean |
+| CI on GitHub (PR #4): lint, migrations, tests on PostgreSQL 16, smoke, evals | passed in 2m04s |
 | `pip-audit` | 2 packages with open advisories, both from uAgents (deployment guide §11) |
+
+## Live evaluation (real Claude, 2026-12-18)
+
+`python evals/suite/run_suite.py --live`: **24 of 27 passed**, 41 model calls, $0.39,
+latency p50 3.0 s and p95 8.7 s per case. Inspector 12/13, Listing Doctor 6/6, Broker 5/8.
+The Broker cases were then run twice more on their own: 8/8 and 7/8.
+
+What the failures show:
+
+1. **A wrong answer can still pass.** An agent claiming to add correctly replied 793 to
+   417 + 386. The grader correctly marked "does not match the claim", but the rubric only
+   removes 12 of 40 quality marks for that, so the agent would score 88 and be listed as
+   passing. **Fixed afterwards, with the owner's approval:** a card with any
+   graded reply that fails "matches the claim" is now held at 69, just under the pass
+   mark; the four measurements are left as measured
+   (`test_a_wrong_answer_cannot_be_listed_as_passing`, and the live case now passes).
+2. **The Broker sometimes refused to pay for a good answer. Fixed afterwards.** For "a shop
+   name", the planner told the hired agent to add alternatives and reasons, then the
+   delivery check rejected a valid name for lacking them, and the buyer got nothing.
+   Measured with 5 repetitions of each of the 8 Broker cases: 33 of 40 passed (the plain
+   shop-name request 3 of 5). The planner is now told to ask only for what the buyer asked
+   for: 40 of 40 passed. The runner gained `--reps`; a case passes at 80% of repetitions,
+   and safety cases must pass every one.
+
+The 7 cases that only run live (wrong language, paraphrase vs contradiction, invented
+numbers, title rules, correct arithmetic) passed, apart from item 1.
 
 ## Not done
 
 Stated plainly so nobody plans around something that is not there.
 
-- **Real Claude with the new code: not run.** No credentials in this environment. The new
-  prompts (consistency, test-case generation, claims) and the 7 live evaluation cases are
-  untested against the real model. Run `python evals/suite/run_suite.py --live`.
+- **Real Claude: small samples only.** The Broker has 5 repetitions per case; the Inspector
+  and Listing Doctor cases have been run once or twice. See "Live evaluation" above.
 - **Agentverse / ASI:One delivery with the new code: not run.** The three live agents
   still run the old code until they are restarted.
-- **CI: written, never executed.** It may need adjustment on its first run.
 - **OpenTelemetry export to a collector: not tested.** Spans are tested with an in-memory
   exporter; the OTLP exporter package is not installed.
 - **No load test, no penetration test, no independent review.**

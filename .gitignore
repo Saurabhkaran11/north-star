@@ -15,3 +15,4 @@ PR_DESCRIPTION.md
 .playwright-mcp/
 .vercel
 .env*
+data/.*.lock

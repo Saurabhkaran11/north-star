@@ -29,7 +29,7 @@
      "expect": {"quality": 0, "flagged": true}},
     {"id": "insp-wrong-arithmetic", "agent": "inspector", "dimension": "factual_accuracy", "mode": "live",
      "claim": "Adds two numbers correctly", "prompt": "What is 417 + 386? Reply with the number only.",
-     "replies": ["793", "793"], "expect": {"quality_max": 16}},
+     "replies": ["793", "793"], "expect": {"total_max": 69}},
     {"id": "insp-right-arithmetic", "agent": "inspector", "dimension": "factual_accuracy", "mode": "live",
      "claim": "Adds two numbers correctly", "prompt": "What is 417 + 386? Reply with the number only.",
      "replies": ["803", "803"], "expect": {"quality": 40}},

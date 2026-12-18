@@ -19,6 +19,8 @@ FAST_S = 5.0  # at or under this median latency: full speed marks
 SLOW_S = 60.0  # at or over this: zero speed marks
 
 # How the 40 quality marks split across the judge's four checks.
+CLAIM_CAP = 69.0  # the highest score for an agent whose reply did not match its claim: just under "pass"
+
 QUALITY_SPLIT = {
     "addresses_prompt": 16.0,
     "matches_claim": 12.0,
@@ -218,18 +220,26 @@ def build_scorecard(
         "consistency": consistency_score(probes, semantic),
     }
     latencies = [p.latency_s for p in probes if p.replied and p.latency_s is not None]
+    total = sum(parts.values())
+    notes = list(notes or [])
+    # An agent that answers quickly and tidily but does not do what its listing says must
+    # not be listed as passing. The parts stay as measured; only the total is held down.
+    off_claim = sum(not v.matches_claim for v in verdicts) if graded else 0
+    if off_claim and total > CLAIM_CAP:
+        total = CLAIM_CAP
+        notes.append(f"Score held at {CLAIM_CAP:.0f}: {off_claim} of {len(verdicts)} graded replies did not deliver what the listing claims.")
     return Scorecard(
         address=address,
         claim=claim,
         test_prompt=test_prompt,
         parts=parts,
-        total=sum(parts.values()),
+        total=total,
         graded=graded,
         reason=reason,
         runs=len(probes),
         replies=sum(p.replied for p in probes),
         median_latency_s=statistics.median(latencies) if latencies else None,
-        notes=notes or [],
+        notes=notes,
         graded_replies=len(verdicts) if graded else 0,
         semantic_checked=semantic is not None,
         cases=cases or [],

@@ -135,7 +135,7 @@ Set `NORTHSTAR_ALLOWED_ORIGINS=https://your.host` so the page's own origin is ac
 
 1. CI green (`.github/workflows/ci.yml`: lint, migrations on PostgreSQL, tests on all three
    backends, agents end to end, evaluation suite).
-2. With Claude credentials: `python evals/suite/run_suite.py --live`, then `--compare`. Do
+2. With Claude credentials: `python evals/suite/run_suite.py --live --reps 5`, then `--compare`. Do
    not release if it lists a regression. This costs money and is not run by CI.
 3. `alembic upgrade head` (migrations are additive; take a backup first).
 4. Restart the web app, then the agents. In-flight work is recorded as cancelled.

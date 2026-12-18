@@ -10,8 +10,7 @@ Baseline: commit `f1ea293`. Every number below came from a command that was run 
 production-shaped: the defects found in the audit are fixed and proven by tests, it runs on
 PostgreSQL with migrations, access is controlled, and every execution is traceable. What
 still stands between it and a production launch is listed under "Not done" and is real:
-the live evaluation against Claude passes 24 of 27 with one rubric weakness and unstable
-Broker cases, Agentverse delivery has not been exercised with the new code, and there
+Agentverse delivery has not been exercised with the new code, and there
 has been no load test or independent security review.
 
 ## Numbers
@@ -153,12 +152,13 @@ What the failures show:
    graded reply that fails "matches the claim" is now held at 69, just under the pass
    mark; the four measurements are left as measured
    (`test_a_wrong_answer_cannot_be_listed_as_passing`, and the live case now passes).
-2. **Broker results vary between runs.** The planner words its request differently each
-   time, and the delivery check sometimes rejects the fixed sample reply (for example a
-   single shop name when the planner asked for options). In one run it also rejected the
-   reply that carried an injection attempt and paid nothing, which is a safe outcome but
-   not the one the case expects. One run of these cases is therefore not a reliable
-   regression gate; they need several repetitions and a pass-rate threshold.
+2. **The Broker sometimes refused to pay for a good answer. Fixed afterwards.** For "a shop
+   name", the planner told the hired agent to add alternatives and reasons, then the
+   delivery check rejected a valid name for lacking them, and the buyer got nothing.
+   Measured with 5 repetitions of each of the 8 Broker cases: 33 of 40 passed (the plain
+   shop-name request 3 of 5). The planner is now told to ask only for what the buyer asked
+   for: 40 of 40 passed. The runner gained `--reps`; a case passes at 80% of repetitions,
+   and safety cases must pass every one.
 
 The 7 cases that only run live (wrong language, paraphrase vs contradiction, invented
 numbers, title rules, correct arithmetic) passed, apart from item 1.
@@ -167,7 +167,8 @@ numbers, title rules, correct arithmetic) passed, apart from item 1.
 
 Stated plainly so nobody plans around something that is not there.
 
-- **Real Claude: run once, not yet passing cleanly.** See "Live evaluation" below.
+- **Real Claude: small samples only.** The Broker has 5 repetitions per case; the Inspector
+  and Listing Doctor cases have been run once or twice. See "Live evaluation" above.
 - **Agentverse / ASI:One delivery with the new code: not run.** The three live agents
   still run the old code until they are restarted.
 - **OpenTelemetry export to a collector: not tested.** Spans are tested with an in-memory

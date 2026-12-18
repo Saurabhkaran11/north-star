@@ -1,0 +1,10 @@
+[
+  {
+    "name": "Example Namer",
+    "address": "agent1q...replace-with-the-real-address",
+    "creator": "Name of the person who built it",
+    "capability": "Invents names for shops and products",
+    "price": 10,
+    "test_prompt": "Give me a name for a winter pop-up shop that sells candles."
+  }
+]

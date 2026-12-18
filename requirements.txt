@@ -1,0 +1,5 @@
+uagents>=0.27,<0.28
+anthropic>=2.22,<3
+pydantic>=2
+pytest>=8
+pytest-asyncio>=1

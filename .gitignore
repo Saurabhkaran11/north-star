@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+# Runtime state: scorecards and your real registry (may name other people's agents)
+data/*.json
+!data/registry.example.json
+# uAgents local key/value storage
+*_data.json
+# Eval output that is bulky or derived
+.claude/hillclimb/**/traces/
+.claude/hillclimb/**/report.html
+.claude/hillclimb/**/trajectory/
+PR_DESCRIPTION.md
+.playwright-mcp/

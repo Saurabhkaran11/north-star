@@ -10,6 +10,7 @@ Run:  python scripts/dashboard.py            then open http://127.0.0.1:8200
 from __future__ import annotations
 
 import json
+import os
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from northstar import config, store  # noqa: E402
 
-PORT = 8200
+PORT = int(os.environ.get("NORTHSTAR_DASHBOARD_PORT", "8200"))
 PAGE = config.REPO_ROOT / "dashboard" / "index.html"
 
 
@@ -45,7 +46,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         # Agent replies are untrusted text; the page only ever inserts them as text.
-        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'unsafe-inline'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'unsafe-inline'")
         self.end_headers()
         self.wfile.write(body)
 

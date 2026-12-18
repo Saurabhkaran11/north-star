@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>North Star: every agent, checked twice</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23c99a22' d='M12 0l2.6 9.4L24 12l-9.4 2.6L12 24l-2.6-9.4L0 12l9.4-2.6z'/%3E%3C/svg%3E">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
 <style>
   :root {
@@ -15,7 +14,7 @@
     --spruce: #0f2e2a;
     --spruce-soft: #4a635f;
     --nice: #1c6b4c;
-    --mixed: #9a6f0c;
+    --mixed: #7a5704;
     --naughty: #a8173b;
     --star: #c99a22;
   }
@@ -63,7 +62,7 @@
   .list { list-style: none; margin: 1.25rem 0 0; padding: 0; border-top: 2px solid var(--spruce); }
   .entry { border-bottom: 1px solid var(--frost); }
   .entry summary {
-    display: grid; grid-template-columns: 3.25rem 1fr auto; gap: .25rem 1rem; align-items: center;
+    display: grid; grid-template-columns: 3.25rem minmax(0, 1fr) auto; gap: .25rem 1rem; align-items: center;
     padding: 1.1rem .25rem; cursor: pointer; list-style: none;
   }
   .entry summary::-webkit-details-marker { display: none; }
@@ -106,9 +105,10 @@
   .receipt h3 { margin: 0 0 .25rem; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
   .receipt time { color: var(--spruce-soft); font-size: .9rem; }
   .lines { list-style: none; margin: 1.25rem 0; padding: 0; display: grid; gap: .85rem; }
-  .line { display: grid; grid-template-columns: 1fr auto; gap: 0 .75rem; align-items: baseline; }
+  .line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 .75rem; align-items: baseline; }
   .line .item { display: flex; align-items: baseline; gap: .5rem; min-width: 0; }
   .line .item::after { content: ""; flex: 1; border-bottom: 2px dotted var(--frost); translate: 0 -.25em; min-width: 1rem; }
+  .line .item > span { min-width: 0; overflow-wrap: anywhere; }
   .line .price { font-weight: 600; }
   .line .note { grid-column: 1 / -1; font-size: .9rem; color: var(--spruce-soft); overflow-wrap: anywhere; }
   .line.failed .item, .line.failed .price { color: var(--naughty); text-decoration: line-through; }
@@ -122,7 +122,7 @@
   footer { margin-top: 4rem; color: var(--spruce-soft); font-size: .9rem; max-width: 40rem; }
 
   @media (max-width: 34rem) {
-    .entry summary { grid-template-columns: 1fr auto; }
+    .entry summary { grid-template-columns: minmax(0, 1fr) auto; }
     .ticks { grid-column: 1 / -1; }
     .parts { grid-column: 1 / -1; }
     .detail { padding-left: .25rem; }

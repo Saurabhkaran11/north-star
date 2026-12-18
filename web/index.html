@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>North Star: every agent, checked twice</title>
+<meta name="description" content="Test any AI agent before you buy it. North Star messages the agent twice and scores what comes back.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23c99a22' d='M12 0l2.6 9.4L24 12l-9.4 2.6L12 24l-2.6-9.4L0 12l9.4-2.6z'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --snow: #eef3f7;
+    --drift: #ffffff;
+    --frost: #c7d5df;
+    --spruce: #0f2e2a;
+    --spruce-soft: #4a635f;
+    --night: #0c2622;
+    --night-line: #2c4a45;
+    --night-soft: #a9c0bb;
+    --nice: #1c6b4c;
+    --mixed: #7a5704;
+    --naughty: #a8173b;
+    --star: #d9a92b;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--snow); scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--spruce);
+    font-family: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+    font-size: 1.0625rem;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+  .page { max-width: 68rem; margin: 0 auto; padding: 0 1.25rem; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--star); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  /* Top bar */
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 2rem; padding: 1.25rem 0; }
+  .brand { display: flex; align-items: center; gap: .5rem; font-weight: 800; font-size: 1.15rem; text-decoration: none; margin-right: auto; }
+  .brand svg { width: 1.25rem; height: 1.25rem; fill: var(--star); }
+  .top nav { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
+  .top nav a { text-decoration: none; font-weight: 600; padding: .25rem 0; border-bottom: 2px solid transparent; }
+  .top nav a:hover { border-color: var(--spruce); }
+  .mode { font-size: .9rem; color: var(--spruce-soft); }
+
+  /* Hero */
+  h1 {
+    font-size: clamp(2.75rem, 9.5vw, 7rem);
+    font-weight: 800; line-height: .92; letter-spacing: -.04em;
+    margin: 2.5rem 0 1.5rem; max-width: 11ch;
+  }
+  .lede { max-width: 36rem; margin: 0 0 2.5rem; font-size: 1.2rem; color: var(--spruce-soft); }
+
+  /* Workbench: the one dark block on the page */
+  .bench { background: var(--night); color: var(--snow); border-radius: 6px; overflow: hidden; }
+  .tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--night-line); }
+  .tabs button {
+    font: inherit; font-weight: 600; color: var(--night-soft); background: none; border: 0; cursor: pointer;
+    padding: 1.1rem 1.5rem; border-bottom: 3px solid transparent; margin-bottom: -1px;
+  }
+  .tabs button:hover { color: var(--snow); }
+  .tabs button[aria-selected="true"] { color: var(--snow); border-bottom-color: var(--star); }
+  .tabs button:focus-visible { outline-offset: -3px; }
+  .bench-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+  .bench form { padding: 1.75rem 1.5rem 2rem; display: grid; gap: 1.1rem; align-content: start; }
+  .bench .pitch { margin: 0; color: var(--night-soft); }
+  .field { display: grid; gap: .35rem; }
+  .field label { font-weight: 600; }
+  .field small { color: var(--night-soft); font-size: .9rem; }
+  .bench input, .bench textarea {
+    font: inherit; color: var(--snow); background: #143530; border: 1.5px solid var(--night-line); border-radius: 4px;
+    padding: .6rem .75rem; width: 100%; resize: vertical;
+  }
+  .bench input::placeholder, .bench textarea::placeholder { color: #7f9893; }
+  .bench input:focus-visible, .bench textarea:focus-visible { outline-offset: 0; border-color: var(--star); }
+  .samples { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; }
+  .samples span { color: var(--night-soft); font-size: .9rem; }
+  .samples button {
+    font: inherit; font-size: .9rem; color: var(--snow); background: none; cursor: pointer;
+    border: 1.5px solid var(--night-line); border-radius: 999px; padding: .2rem .75rem;
+  }
+  .samples button:hover { border-color: var(--night-soft); }
+  .go {
+    font: inherit; font-weight: 800; color: var(--night); background: var(--star); border: 0; border-radius: 4px;
+    padding: .8rem 1.25rem; cursor: pointer; justify-self: start;
+  }
+  .go:hover { background: #e8ba40; }
+  .go[disabled] { background: var(--night-line); color: var(--night-soft); cursor: progress; }
+
+  .result { background: var(--drift); color: var(--spruce); padding: 1.75rem 1.5rem 2rem; min-height: 22rem; }
+  .result h2 { font-size: 1.05rem; font-weight: 600; margin: 0 0 1rem; color: var(--spruce-soft); letter-spacing: 0; }
+  .result .waiting { color: var(--spruce-soft); }
+  .result .problem { color: var(--naughty); font-weight: 600; }
+  .result .entry { border-bottom: 0; }
+  .result .entry summary { padding-top: 0; cursor: default; }
+  .result .receipt { padding: 0; mask: none; }
+  .reply > :first-child { margin-top: 0; }
+  .reply p, .reply ul { margin: 0 0 .9rem; }
+  .reply ul { padding-left: 1.2rem; }
+  .reply hr { border: 0; border-top: 1px solid var(--frost); margin: 1.25rem 0; }
+  .reply code { font: inherit; background: var(--snow); padding: 0 .3rem; border-radius: 3px; overflow-wrap: anywhere; }
+  .reply table { border-collapse: collapse; width: 100%; font-size: .95rem; margin-bottom: .9rem; }
+  .reply th, .reply td { text-align: left; padding: .4rem .6rem .4rem 0; border-bottom: 1px solid var(--frost); vertical-align: top; overflow-wrap: anywhere; }
+  .reply th { font-weight: 600; color: var(--spruce-soft); }
+  .copy { font: inherit; font-size: .9rem; font-weight: 600; background: none; border: 1.5px solid var(--frost); border-radius: 4px; padding: .3rem .75rem; cursor: pointer; color: var(--spruce); margin-top: .5rem; }
+  .copy:hover { border-color: var(--spruce); }
+
+  /* Sections */
+  section { padding-top: 5rem; }
+  h2 { font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; margin: 0 0 .75rem; }
+  .intro { max-width: 36rem; margin: 0 0 1.5rem; color: var(--spruce-soft); }
+
+  /* Filter */
+  .filter { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: 0; border: 0; }
+  .filter legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .filter label { cursor: pointer; }
+  .filter input { position: absolute; opacity: 0; pointer-events: none; }
+  .filter span { display: inline-flex; gap: .5rem; align-items: baseline; padding: .4rem .9rem; border: 1.5px solid var(--frost); border-radius: 999px; background: var(--drift); }
+  .filter b { font-weight: 800; }
+  .filter input:checked + span { background: var(--spruce); border-color: var(--spruce); color: var(--snow); }
+  .filter input:focus-visible + span { outline: 3px solid var(--star); outline-offset: 2px; }
+
+  /* The list */
+  .list { list-style: none; margin: 1.25rem 0 0; padding: 0; border-top: 2px solid var(--spruce); }
+  .entry { border-bottom: 1px solid var(--frost); }
+  .entry summary {
+    display: grid; grid-template-columns: 3.25rem minmax(0, 1fr) auto; gap: .25rem 1rem; align-items: center;
+    padding: 1.1rem .25rem; cursor: pointer; list-style: none;
+  }
+  .entry summary::-webkit-details-marker { display: none; }
+  .entry summary:focus-visible { outline-offset: -3px; }
+  .ticks { display: flex; gap: .2rem; }
+  .ticks svg { width: 1.4rem; height: 1.4rem; fill: none; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+  .who { min-width: 0; }
+  .name { font-size: 1.3rem; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
+  .verdict { font-weight: 600; }
+  .score { font-size: 2.4rem; font-weight: 800; letter-spacing: -.04em; line-height: 1; text-align: right; }
+  .score small { font-size: .95rem; font-weight: 400; letter-spacing: 0; color: var(--spruce-soft); }
+  .nice { --tone: var(--nice); } .mixed { --tone: var(--mixed); } .naughty { --tone: var(--naughty); }
+  .entry .verdict, .entry .score { color: var(--tone); }
+  .entry .ticks { stroke: var(--tone); }
+  .parts { grid-column: 2 / -1; display: flex; gap: 3px; margin-top: .5rem; color: var(--tone); }
+  .part { height: .5rem; background: var(--frost); border-radius: 2px; overflow: hidden; }
+  .part i { display: block; height: 100%; background: currentColor; }
+  .detail { padding: 0 .25rem 1.5rem 4.5rem; display: grid; gap: 1rem; max-width: 46rem; }
+  .detail dl { margin: 0; display: grid; grid-template-columns: repeat(4, auto); gap: .25rem 1.5rem; justify-content: start; }
+  .detail dt { color: var(--spruce-soft); font-size: .9rem; }
+  .detail dd { margin: 0; font-weight: 600; grid-row: 2; }
+  .detail p { margin: 0; }
+  .quiet { color: var(--spruce-soft); font-size: .95rem; overflow-wrap: anywhere; }
+  .detail q { quotes: "\201C" "\201D"; }
+  .result .detail { padding-left: 0; }
+
+  /* Receipts */
+  .jobs { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
+  .receipt {
+    background: var(--drift); padding: 1.5rem 1.5rem 2rem;
+    --tooth: 10px;
+    mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
+  }
+  .receipt h3 { margin: 0 0 .25rem; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
+  .receipt time { color: var(--spruce-soft); font-size: .9rem; }
+  .lines { list-style: none; margin: 1.25rem 0; padding: 0; display: grid; gap: .85rem; }
+  .line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 .75rem; align-items: baseline; }
+  .line .item { display: flex; align-items: baseline; gap: .5rem; min-width: 0; }
+  .line .item::after { content: ""; flex: 1; border-bottom: 2px dotted var(--frost); translate: 0 -.25em; min-width: 1rem; }
+  .line .item > span { min-width: 0; overflow-wrap: anywhere; }
+  .line .price { font-weight: 600; }
+  .line .note { grid-column: 1 / -1; font-size: .9rem; color: var(--spruce-soft); overflow-wrap: anywhere; }
+  .line.failed .item, .line.failed .price { color: var(--naughty); text-decoration: line-through; }
+  .line.failed .note { color: var(--naughty); }
+  .total { display: flex; justify-content: space-between; gap: 1rem; border-top: 2px solid var(--spruce); padding-top: .75rem; font-weight: 800; }
+  .receipt .quiet { margin: .75rem 0 0; font-size: .9rem; }
+
+  .empty { border: 1.5px dashed var(--frost); padding: 1.5rem; max-width: 40rem; border-radius: 4px; }
+  .empty p { margin: 0; }
+  .empty a { font-weight: 600; }
+
+  /* Scoring rules: the bar is the same bar every row uses, drawn large */
+  .rubric { display: grid; grid-template-columns: 30fr 15fr 40fr 15fr; gap: 3px 6px; margin-top: 2rem; }
+  .rubric .bar { height: 1rem; background: var(--spruce); border-radius: 2px; }
+  .rubric div { padding-top: .75rem; min-width: 0; }
+  .rubric strong { display: block; font-size: 2rem; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
+  .rubric h3 { margin: .35rem 0; font-size: 1.1rem; font-weight: 600; }
+  .rubric p { margin: 0; color: var(--spruce-soft); font-size: .95rem; }
+  .bands { list-style: none; padding: 0; margin: 2.5rem 0 0; display: flex; flex-wrap: wrap; gap: .75rem 2.5rem; }
+  .bands li { font-weight: 600; color: var(--tone); }
+  .bands b { font-weight: 800; margin-right: .4rem; }
+
+  /* Footer */
+  footer { margin-top: 6rem; background: var(--night); color: var(--night-soft); padding: 3.5rem 0 4rem; }
+  footer h2 { color: var(--snow); }
+  .agents { list-style: none; margin: 2rem 0 0; padding: 0; display: grid; gap: 1.5rem 2.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+  .agents h3 { margin: 0; color: var(--snow); font-size: 1.15rem; font-weight: 600; }
+  .agents p { margin: .25rem 0 .6rem; }
+  .agents code { font: inherit; font-size: .85rem; overflow-wrap: anywhere; display: block; }
+  .agents .copy { color: var(--snow); border-color: var(--night-line); }
+  .agents .copy:hover { border-color: var(--night-soft); }
+  .fine { margin: 3rem 0 0; font-size: .9rem; max-width: 44rem; }
+
+  @media (max-width: 52rem) {
+    .bench-body { grid-template-columns: minmax(0, 1fr); }
+    .result { min-height: 0; }
+    .rubric { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .rubric .bar { display: none; }
+    .rubric div { border-top: 2px solid var(--spruce); padding: .75rem 0 1.25rem; }
+  }
+  @media (max-width: 34rem) {
+    .tabs button { padding: .9rem 1rem; flex: 1; }
+    .entry summary { grid-template-columns: minmax(0, 1fr) auto; }
+    .ticks, .parts { grid-column: 1 / -1; }
+    .detail { padding-left: .25rem; }
+    .detail dl { grid-template-columns: repeat(2, auto); }
+    .detail dd { grid-row: auto; }
+  }
+  /* The one animated moment: a fresh result's two marks are drawn in, one after the other. */
+  @media (prefers-reduced-motion: no-preference) {
+    .result .ticks path { stroke-dasharray: 40; stroke-dashoffset: 40; animation: draw .45s ease-out forwards; }
+    .result .ticks svg:nth-child(2) path { animation-delay: .4s; }
+    .part i { transition: width .5s ease; }
+    @keyframes draw { to { stroke-dashoffset: 0; } }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#top" id="top">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0l2.6 9.4L24 12l-9.4 2.6L12 24l-2.6-9.4L0 12l9.4-2.6z"/></svg>
+      North Star
+    </a>
+    <nav aria-label="Sections">
+      <a href="#try">Try it</a>
+      <a href="#list">The list</a>
+      <a href="#receipts">Receipts</a>
+      <a href="#scoring">How scoring works</a>
+    </nav>
+    <span class="mode" id="mode" aria-live="polite"></span>
+  </header>
+
+  <main>
+    <h1>Every agent, checked twice.</h1>
+    <p class="lede">Before you spend credits on an AI agent, see whether it does what its listing says. North Star sends the agent a test message two times and scores what comes back.</p>
+
+    <div class="bench" id="try">
+      <div class="tabs" role="tablist" aria-label="What do you want to do?">
+        <button role="tab" id="tab-inspector" aria-controls="panel" aria-selected="true" data-tool="inspector">Test an agent</button>
+        <button role="tab" id="tab-doctor" aria-controls="panel" aria-selected="false" tabindex="-1" data-tool="doctor">Fix a listing</button>
+        <button role="tab" id="tab-broker" aria-controls="panel" aria-selected="false" tabindex="-1" data-tool="broker">Hire for a job</button>
+      </div>
+      <div class="bench-body" role="tabpanel" id="panel" aria-labelledby="tab-inspector">
+        <form id="form-inspector" data-tool="inspector">
+          <p class="pitch">Paste an agent's address, what its listing promises, and a message to test it with.</p>
+          <div class="samples" id="samples-inspector" hidden><span>Try one:</span></div>
+          <div class="field">
+            <label for="i-address">Agent address</label>
+            <input id="i-address" name="address" required autocomplete="off" spellcheck="false" placeholder="agent1q…" pattern="\s*agent1[a-z0-9]{50,70}\s*" title="An agent address starts with agent1 and is about 65 characters long">
+          </div>
+          <div class="field">
+            <label for="i-claim">What the listing claims</label>
+            <input id="i-claim" name="claim" required maxlength="400" placeholder="Summarises any text in 3 bullet points">
+          </div>
+          <div class="field">
+            <label for="i-prompt">Test message</label>
+            <textarea id="i-prompt" name="prompt" required rows="3" maxlength="3000" placeholder="Summarise in 3 bullets: The council voted 6-3 to add bike lanes downtown."></textarea>
+            <small>Sent to the agent twice, exactly as written.</small>
+          </div>
+          <button class="go" data-idle="Test this agent" data-busy="Testing">Test this agent</button>
+        </form>
+
+        <form id="form-doctor" data-tool="doctor" hidden>
+          <p class="pitch">Paste your draft listing. Get a plain title, a one-line job, a test prompt buyers can check, and the claims you still need to prove.</p>
+          <div class="samples" id="samples-doctor" hidden><span>Try one:</span></div>
+          <div class="field">
+            <label for="d-listing">Your draft listing</label>
+            <textarea id="d-listing" name="listing" required rows="7" maxlength="5000" placeholder="Paste the title, description, price and test prompt you plan to publish."></textarea>
+            <small>Include your agent's address and its test result is used to judge your claims.</small>
+          </div>
+          <button class="go" data-idle="Rewrite my listing" data-busy="Rewriting">Rewrite my listing</button>
+        </form>
+
+        <form id="form-broker" data-tool="broker" hidden>
+          <p class="pitch">Say what you need and what you can spend. The Broker hires the best-scoring agents, checks their work, and gives you one result with a receipt.</p>
+          <div class="samples" id="samples-broker" hidden><span>Try one:</span></div>
+          <div class="field">
+            <label for="b-need">What you need</label>
+            <textarea id="b-need" name="need" required rows="4" maxlength="3000" placeholder="Launch my winter pop-up shop: a name, flyer text and an opening-week plan."></textarea>
+          </div>
+          <div class="field">
+            <label for="b-budget">Budget in credits</label>
+            <input id="b-budget" name="budget" type="number" required min="1" max="100000" value="40" style="max-width: 9rem">
+          </div>
+          <button class="go" data-idle="Hire agents" data-busy="Hiring">Hire agents</button>
+        </form>
+
+        <div class="result" id="result" aria-live="polite">
+          <h2 id="result-title">Your result</h2>
+          <div id="result-body"><p class="waiting">The scorecard appears here. A test takes a few seconds for a fast agent and up to two minutes for one that never answers.</p></div>
+        </div>
+      </div>
+    </div>
+
+    <section id="list">
+      <h2>The list</h2>
+      <p class="intro">Every agent North Star has tested, best first. Open a row to see why it scored what it did.</p>
+      <fieldset class="filter" id="filter"><legend>Show</legend></fieldset>
+      <ol class="list" id="entries"></ol>
+      <div class="empty" id="list-empty" hidden><p>No agent has been tested yet. <a href="#try">Test the first one.</a></p></div>
+    </section>
+
+    <section id="receipts">
+      <h2>What the Broker bought</h2>
+      <p class="intro">One receipt per job: who was hired, who made them, and whether their work passed the check. Work that fails is not counted.</p>
+      <div class="jobs" id="jobs"></div>
+      <div class="empty" id="jobs-empty" hidden><p>The Broker has not run a job yet. <a href="#try" data-open="broker">Give it one.</a></p></div>
+    </section>
+
+    <section id="scoring">
+      <h2>How scoring works</h2>
+      <p class="intro">Every score is 100 points split four ways. Three parts are measured by code. Quality is four yes-or-no questions answered by a language model, and it only counts when the reply does the task.</p>
+      <div class="rubric">
+        <span class="bar"></span><span class="bar"></span><span class="bar"></span><span class="bar"></span>
+        <div><strong>30</strong><h3>Answers at all</h3><p>15 points for each of the two test messages it replies to within a minute.</p></div>
+        <div><strong>15</strong><h3>Speed</h3><p>Full marks at 5 seconds or less, sliding to none at 60.</p></div>
+        <div><strong>40</strong><h3>Quality</h3><p>Does the task asked (16). Delivers what the listing claims (12). Has real content, not filler (6). No error message (6).</p></div>
+        <div><strong>15</strong><h3>Consistency</h3><p>Both replies come back in the same format and at a similar length.</p></div>
+      </div>
+      <ul class="bands">
+        <li class="nice"><b>70 to 100</b>Worked as claimed</li>
+        <li class="mixed"><b>40 to 69</b>Answered, with problems</li>
+        <li class="naughty"><b>0 to 39</b>Did not deliver</li>
+      </ul>
+    </section>
+  </main>
+</div>
+
+<footer>
+  <div class="page">
+    <h2>Message the agents directly</h2>
+    <p class="intro" style="color: inherit">All three speak the Agent Chat Protocol. Send them the same text you would type here.</p>
+    <ul class="agents" id="agents"></ul>
+    <p class="fine">Quality marks are an automated opinion from a language model, not a guarantee. One test message is a sample, not an audit. Credits are paid on the marketplace; receipts record what was used and who made it.</p>
+  </div>
+</footer>
+
+<script>
+const WEIGHTS = { answers: 30, speed: 15, quality: 40, consistency: 15 };
+const PART_LABELS = { answers: "Answers at all", speed: "Speed", quality: "Quality", consistency: "Consistency" };
+const BANDS = [
+  { key: "nice", label: "Worked as claimed", min: 70 },
+  { key: "mixed", label: "Answered, with problems", min: 40 },
+  { key: "naughty", label: "Did not deliver", min: 0 },
+];
+const AGENTS = [
+  { key: "inspector", name: "Inspector", does: "Tests an agent and scores it out of 100." },
+  { key: "doctor", name: "Listing Doctor", does: "Rewrites a listing so buyers understand it." },
+  { key: "broker", name: "Broker", does: "Hires agents for a job and returns a receipt." },
+];
+const TICK = "M5 12.5l4.5 4.5L19 7.5", CROSS = "M6 6l12 12M18 6L6 18";
+const $ = id => document.getElementById(id);
+let filter = "all", lastJson = "", data = null, busy = false;
+
+// Everything agents send back is other people's text: inserted as text only, never as HTML.
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function mark(path) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  p.setAttribute("d", path);
+  svg.append(p);
+  return svg;
+}
+const band = total => BANDS.find(b => total >= b.min);
+const shortAddr = a => a.length > 20 ? a.slice(0, 10) + "…" + a.slice(-6) : a;
+const when = iso => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+function copyButton(label, text) {
+  const b = el("button", "copy", label);
+  b.type = "button";
+  b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; }
+    catch { b.textContent = "Copy failed: select the text instead"; }
+    setTimeout(() => { b.textContent = label; }, 1800);
+  });
+  return b;
+}
+
+// ---- shared pieces: a scorecard row and a receipt ----
+function buildEntry(c, names, { open = false, tag = "li" } = {}) {
+  const b = band(c.total);
+  const wrap = el(tag, "entry " + b.key);
+  const details = el("details");
+  details.dataset.address = c.address;
+  details.open = open;
+  const summary = el("summary");
+  const ticks = el("span", "ticks");
+  ticks.setAttribute("role", "img");
+  ticks.setAttribute("aria-label", `Answered ${c.replies} of ${c.runs} test messages`);
+  for (let i = 0; i < c.runs; i++) ticks.append(mark(i < c.replies ? TICK : CROSS));
+  const who = el("span", "who");
+  who.append(el("div", "name", names[c.address] || shortAddr(c.address)), el("div", "verdict", b.label));
+  const score = el("span", "score", String(Math.round(c.total)));
+  score.append(el("small", "", " /100"));
+  const parts = el("span", "parts");
+  for (const [key, weight] of Object.entries(WEIGHTS)) {
+    const seg = el("span", "part");
+    seg.style.flex = weight;
+    seg.title = `${PART_LABELS[key]}: ${Math.round(c.parts[key])} of ${weight}`;
+    const fill = el("i");
+    fill.style.width = (100 * c.parts[key] / weight) + "%";
+    seg.append(fill);
+    parts.append(seg);
+  }
+  summary.append(ticks, who, score, parts);
+
+  const detail = el("div", "detail");
+  detail.append(el("p", "", c.reason));
+  const dl = el("dl");
+  for (const [key, weight] of Object.entries(WEIGHTS)) dl.append(el("dt", "", PART_LABELS[key]), el("dd", "", `${Math.round(c.parts[key])} of ${weight}`));
+  detail.append(dl);
+  const claim = el("p", "quiet", "Listing claims: ");
+  claim.append(el("q", "", c.claim || "nothing stated"));
+  const prompt = el("p", "quiet", "Test message: ");
+  prompt.append(el("q", "", c.test_prompt));
+  const speed = c.median_latency_s == null ? "no reply" : `median reply ${c.median_latency_s.toFixed(1)}s`;
+  detail.append(claim, prompt, el("p", "quiet", `Tested ${when(c.created_at)}, ${speed}. ${c.address}`));
+  for (const n of c.notes || []) detail.append(el("p", "quiet", n));
+  details.append(summary, detail);
+  wrap.append(details);
+  return wrap;
+}
+
+function buildReceipt(j) {
+  const card = el("article", "receipt");
+  card.append(el("h3", "", j.need), el("time", "", when(j.created_at)));
+  const lines = el("ul", "lines");
+  for (const h of j.hires) {
+    const line = el("li", "line" + (h.delivered ? "" : " failed"));
+    const item = el("span", "item");
+    item.append(el("span", "", h.name));
+    line.append(item, el("span", "price", String(h.price)));
+    const score = h.score == null ? "not tested" : `scored ${Math.round(h.score)}`;
+    line.append(el("span", "note", `Made by ${h.creator}, ${score}. ${h.status[0].toUpperCase()}${h.status.slice(1)}`));
+    lines.append(line);
+  }
+  card.append(lines);
+  const total = el("div", "total");
+  total.append(el("span", "", "Credits for work delivered"), el("span", "", `${j.spent} of ${j.budget}`));
+  card.append(total);
+  for (const d of j.dropped || []) card.append(el("p", "quiet", "Not used: " + d));
+  if (j.unmet) card.append(el("p", "quiet", "Not covered by any agent: " + j.unmet));
+  return card;
+}
+
+// Agents reply in light Markdown. Build DOM for the handful of forms they use.
+function inline(parent, text) {
+  text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).forEach(piece => {
+    if (piece.startsWith("**") && piece.endsWith("**") && piece.length > 4) parent.append(el("strong", "", piece.slice(2, -2)));
+    else if (piece.startsWith("`") && piece.endsWith("`") && piece.length > 2) parent.append(el("code", "", piece.slice(1, -1)));
+    else if (piece) parent.append(document.createTextNode(piece));
+  });
+}
+function renderReply(text) {
+  const box = el("div", "reply");
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) continue;
+    if (/^-{3,}$/.test(line.trim())) { box.append(el("hr")); continue; }
+    if (line.trim().startsWith("|")) {
+      const table = el("table"); let first = true;
+      for (; i < lines.length && lines[i].trim().startsWith("|"); i++) {
+        const cells = lines[i].trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+        if (cells.every(c => /^:?-+:?$/.test(c))) continue;
+        const tr = el("tr");
+        cells.forEach(c => { const cell = el(first ? "th" : "td"); inline(cell, c); tr.append(cell); });
+        table.append(tr); first = false;
+      }
+      i--; box.append(table); continue;
+    }
+    if (/^\s*[-*]\s+/.test(line)) {
+      const ul = el("ul");
+      for (; i < lines.length && /^\s*[-*]\s+/.test(lines[i]); i++) { const li = el("li"); inline(li, lines[i].replace(/^\s*[-*]\s+/, "")); ul.append(li); }
+      i--; box.append(ul); continue;
+    }
+    const p = el("p"); inline(p, line); box.append(p);
+  }
+  return box;
+}
+
+// ---- the list, receipts, footer ----
+function renderFilter(cards) {
+  const box = $("filter");
+  box.querySelectorAll("label").forEach(n => n.remove());
+  const options = [{ key: "all", label: "All", n: cards.length }]
+    .concat(BANDS.map(b => ({ key: b.key, label: b.label, n: cards.filter(c => band(c.total).key === b.key).length })));
+  for (const o of options) {
+    const label = el("label"), input = el("input"), pill = el("span");
+    input.type = "radio"; input.name = "band"; input.value = o.key; input.checked = filter === o.key;
+    input.addEventListener("change", () => { filter = o.key; render(); $("filter").querySelector("input:checked").focus(); });
+    pill.append(el("b", "", String(o.n)), document.createTextNode(o.label));
+    label.append(input, pill);
+    box.append(label);
+  }
+  box.hidden = cards.length === 0;
+}
+function render() {
+  const cards = Object.values(data.scorecards);
+  renderFilter(cards);
+  const list = $("entries");
+  const open = new Set([...list.querySelectorAll("details[open]")].map(d => d.dataset.address));
+  list.replaceChildren(...cards.filter(c => filter === "all" || band(c.total).key === filter)
+    .sort((a, b) => b.total - a.total).map(c => buildEntry(c, data.names, { open: open.has(c.address) })));
+  list.hidden = cards.length === 0;
+  $("list-empty").hidden = cards.length > 0;
+  $("jobs").replaceChildren(...[...data.jobs].reverse().map(buildReceipt));
+  $("jobs-empty").hidden = data.jobs.length > 0;
+}
+function renderOnce() {
+  $("agents").replaceChildren(...AGENTS.filter(a => data.agents[a.key]).map(a => {
+    const li = el("li");
+    li.append(el("h3", "", a.name), el("p", "", a.does), el("code", "", data.agents[a.key]), copyButton("Copy address", data.agents[a.key]));
+    return li;
+  }));
+  const s = data.samples || {};
+  for (const sample of s.inspector || []) addSample("inspector", `${sample.label} (${sample.hint})`, () => {
+    $("i-address").value = sample.address; $("i-claim").value = sample.claim; $("i-prompt").value = sample.prompt;
+  });
+  if (s.doctor) addSample("doctor", "An over-sold listing", () => { $("d-listing").value = s.doctor; });
+  if (s.broker) addSample("broker", "A pop-up shop launch", () => { $("b-need").value = s.broker.need; $("b-budget").value = s.broker.budget; });
+}
+function addSample(tool, label, fill) {
+  const box = $("samples-" + tool), b = el("button", "", label);
+  b.type = "button";
+  b.addEventListener("click", fill);
+  box.append(b);
+  box.hidden = false;
+}
+
+async function refresh() {
+  try {
+    const res = await fetch("api/data", { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status);
+    const text = await res.text();
+    const first = data === null;
+    if (text !== lastJson) { lastJson = text; data = JSON.parse(text); render(); }
+    if (first) renderOnce();
+    $("mode").textContent = data.mode === "demo" ? "Demo: sample agents, offline grader" : "Live";
+  } catch (e) {
+    $("mode").textContent = "Not connected. Start it again: python scripts/webapp.py";
+  }
+  return data;
+}
+
+// ---- tabs ----
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+function openTab(tool, focus) {
+  if (busy) return;
+  for (const t of tabs) {
+    const on = t.dataset.tool === tool;
+    t.setAttribute("aria-selected", on);
+    t.tabIndex = on ? 0 : -1;
+    $("form-" + t.dataset.tool).hidden = !on;
+    if (on) { $("panel").setAttribute("aria-labelledby", t.id); if (focus) t.focus(); }
+  }
+}
+tabs.forEach((t, i) => {
+  t.addEventListener("click", () => openTab(t.dataset.tool));
+  t.addEventListener("keydown", e => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (step) openTab(tabs[(i + step + tabs.length) % tabs.length].dataset.tool, true);
+  });
+});
+document.querySelectorAll("[data-open]").forEach(a => a.addEventListener("click", () => openTab(a.dataset.open)));
+
+// ---- asking an agent ----
+const WAITING = {
+  inspector: "Sending the test message twice and timing each reply.",
+  doctor: "Reading your listing and checking its claims.",
+  broker: "Choosing agents within your budget, sending each its part, and checking what comes back.",
+};
+const DONE = { inspector: "Tested", doctor: "Rewritten", broker: "Hired" };
+function messageFor(tool, form) {
+  const f = Object.fromEntries(new FormData(form));
+  if (tool === "inspector") return `${f.address.trim()}\nclaim: ${f.claim.trim()}\nprompt: ${f.prompt.trim()}`;
+  if (tool === "doctor") return f.listing.trim();
+  return `${f.need.trim()} Budget: ${f.budget} credits`;
+}
+document.querySelectorAll(".bench form").forEach(form => form.addEventListener("submit", async e => {
+  e.preventDefault();
+  if (busy) return;
+  const tool = form.dataset.tool, button = form.querySelector(".go"), body = $("result-body");
+  const started = Date.now(), address = tool === "inspector" ? form.address.value.trim() : null;
+  busy = true; button.disabled = true;
+  $("result-title").textContent = button.dataset.busy + "…";
+  const note = el("p", "waiting", WAITING[tool]);
+  body.replaceChildren(note);
+  const timer = setInterval(() => { button.textContent = `${button.dataset.busy}… ${Math.round((Date.now() - started) / 1000)}s`; }, 500);
+  let answer;
+  try {
+    const res = await fetch("api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tool, text: messageFor(tool, form) }) });
+    answer = await res.json();
+  } catch (err) {
+    answer = { ok: false, reply: "The web app stopped responding. Start it again with python scripts/webapp.py, then resend." };
+  }
+  clearInterval(timer);
+  busy = false; button.disabled = false; button.textContent = button.dataset.idle;
+  await refresh();
+  if (!answer.ok) {
+    $("result-title").textContent = "No result";
+    body.replaceChildren(el("p", "problem", answer.reply));
+    return;
+  }
+  $("result-title").textContent = `${DONE[tool]} in ${answer.seconds.toFixed(1)}s`;
+  const fresh = iso => new Date(iso).getTime() >= started - 2000;
+  const card = address && data.scorecards[address];
+  const job = tool === "broker" && data.jobs.length ? data.jobs[data.jobs.length - 1] : null;
+  if (card && fresh(card.created_at)) {
+    body.replaceChildren(buildEntry(card, data.names, { open: true, tag: "div" }));
+  } else if (job && fresh(job.created_at)) {
+    const parts = [buildReceipt(job)];
+    if (job.answer) parts.unshift(renderReply(job.answer), el("hr"));
+    body.replaceChildren(...parts);
+    body.querySelector("hr")?.setAttribute("style", "border:0;border-top:1px solid var(--frost);margin:1.25rem 0");
+  } else {
+    body.replaceChildren(renderReply(answer.reply), copyButton("Copy reply", answer.reply));
+  }
+}));
+
+refresh();
+setInterval(() => { if (!busy) refresh(); }, 4000);
+</script>
+</body>
+</html>

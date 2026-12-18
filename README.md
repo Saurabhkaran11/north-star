@@ -78,6 +78,7 @@ northstar/   core logic (no agent framework needed to test it)
   llm.py         Claude wrapper       fake.py   offline stand-in
   prompts.py     every prompt
 agents/      one runnable file per agent, plus the template
+web/         the web app page
 evals/       eval cases and runner for the quality grader
 tests/       offline tests
 scripts/     local end-to-end check
@@ -107,16 +108,22 @@ Sources: [README guidelines](https://docs.agentverse.ai/documentation/agent-disc
 [setup guide](https://docs.agentverse.ai/documentation/agent-discovery/setup-guide),
 [mailbox](https://uagents.fetch.ai/docs/agentverse/mailbox).
 
-## Dashboard
+## Web app
 
-A read-only page showing every scorecard the Inspector has saved and every job the Broker
-has run. It refreshes itself every few seconds.
+One page to test an agent, fix a listing, hire for a job, and see every scorecard and
+receipt. It talks to the agents over the chat protocol through a small gateway agent
+(`northstar/gateway.py`), so the browser gets the same replies ASI:One would.
 
 ```
-python scripts/dashboard.py                      # http://127.0.0.1:8200, live data
-NORTHSTAR_DATA_DIR=/tmp/ns-demo python scripts/demo.py && \
-NORTHSTAR_DATA_DIR=/tmp/ns-demo python scripts/dashboard.py   # sample data
+python scripts/webapp.py --demo    # self-contained: sample agents, offline grader
+python scripts/webapp.py           # uses the three agents running on ports 8101-8103
 ```
+
+Open http://127.0.0.1:8200. It is served on this machine only, and only this page may
+send requests to the agents.
+
+In live mode the Inspector reaches other agents through Agentverse, so it can only test
+agents whose mailbox is connected (or that are hosted).
 
 Verdict bands (also the first line under the score in chat replies): 70 and over
 "worked as claimed", 40 to 69 "answered, with problems", under 40 "did not deliver".

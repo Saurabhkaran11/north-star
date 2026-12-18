@@ -191,3 +191,58 @@ def test_database_users_can_sign_in(monkeypatch, tmp_path):
         assert server.call("/api/ask", user="ns_dana-key-for-test-only", body=ASK)[0] == 403
     finally:
         server.close()
+
+
+# ---- routes the redesigned UI uses ----
+
+def _raw(server, path, user=None):
+    request = urllib.request.Request(server.base + path, headers={"Authorization": f"Bearer {KEYS[user]}"} if user else {})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status, response.read(), dict(response.headers)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), dict(e.headers)
+
+
+def test_page_and_assets_are_served_and_nothing_else(secured):
+    status, body, headers = _raw(secured, "/")
+    assert status == 200 and b'src="assets/app.js"' in body and b"<script>" not in body  # no inline script: the policy forbids it
+    assert "script-src 'self'" in headers["Content-Security-Policy"] and "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+    for name, kind in (("app.js", "text/javascript"), ("core.js", "text/javascript"), ("app.css", "text/css")):
+        status, body, headers = _raw(secured, f"/assets/{name}")
+        assert status == 200 and body and headers["Content-Type"].startswith(kind), name
+    for path in ("/assets/", "/assets/missing.js", "/assets/../index.html", "/assets/..%2F..%2F.env", "/assets/%2e%2e/%2e%2e/scripts/webapp.py", "/.env"):
+        assert _raw(secured, path)[0] == 404, path
+
+
+def test_scripts_never_build_html_from_strings():
+    """Agent replies are other people's text. The UI builds DOM nodes; it must not parse HTML."""
+    for file in (ROOT / "web" / "assets").glob("*.js"):
+        source = file.read_text()
+        for banned in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
+            assert banned not in source, f"{file.name} uses {banned}"
+
+
+def test_snapshot_tells_the_ui_what_the_caller_may_do(secured):
+    viewer, admin = secured.call("/api/data", user="vera")[1], secured.call("/api/data", user="root")[1]
+    assert viewer["permissions"] == ["data:read"] and viewer["roles"] == {}  # the role table is for administrators
+    assert "audit:read" in admin["permissions"] and set(admin["roles"]) == set(security.ROLES)
+    assert isinstance(viewer["registry"], list) and all("test_prompt" not in entry for entry in admin["registry"])
+
+
+def test_history_and_execution_detail_respect_access(secured):
+    repo = repo_module.get_repository()
+    for total, at in ((40, "2026-01-01T00:00:00+00:00"), (90, "2026-01-02T00:00:00+00:00")):
+        repo.save_scorecard({"address": "agent1qhist", "total": total, "graded": True, "created_at": at})
+    assert secured.call("/api/history")[0] == 401
+    status, data, _ = secured.call("/api/history", user="vera")
+    assert status == 200 and [c["total"] for c in data["history"]["agent1qhist"]] == [90, 40]  # newest first
+
+    repo.create_execution({"id": "x_detail", "correlation_id": "c", "agent": "a", "kind": "chat", "owner": "alice", "sender": "", "state": "succeeded",
+                           "idempotency_key": "", "summary": "", "created_at": "t", "updated_at": "t", "error": ""})
+    assert secured.call("/api/execution?id=x_detail")[0] == 401
+    status, data, _ = secured.call("/api/execution?id=x_detail", user="alice")
+    assert status == 200 and data["execution"]["id"] == "x_detail" and isinstance(data["events"], list) and isinstance(data["ledger"], list)
+    assert secured.call("/api/execution?id=x_detail", user="root")[0] == 200
+    assert secured.call("/api/execution?id=x_detail", user="bob")[0] == 404  # not theirs: same answer as "does not exist"
+    assert secured.call("/api/execution?id=nope", user="alice")[0] == 404 and secured.call("/api/execution", user="alice")[0] == 404

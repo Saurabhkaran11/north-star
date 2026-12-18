@@ -23,6 +23,7 @@ import tempfile
 import threading
 import urllib.error
 import urllib.request
+from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -50,6 +51,8 @@ from northstar.runtime import audit  # noqa: E402
 WEB_PORT = int(os.environ.get("NORTHSTAR_WEB_PORT", "8200"))
 GATEWAY_PORT = int(os.environ.get("NORTHSTAR_GATEWAY_PORT", "8104"))
 PAGE = config.REPO_ROOT / "web" / "index.html"
+ASSETS = config.REPO_ROOT / "web" / "assets"
+ASSET_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 TOOLS = ("inspector", "doctor", "broker")
 MAX_TEXT = 6000
 MAX_BODY = 4 * MAX_TEXT  # bytes; larger requests are refused, not truncated
@@ -80,13 +83,43 @@ def snapshot(principal: security.Principal) -> dict:
     repo = get_repository()
     # Scores are the public list. Receipts belong to whoever ran the job.
     owner = None if principal.can("data:read_all") else principal.user_id
+    registry = repo.load_registry()
     return {
         **STATE,
         "user": {"id": principal.user_id, "role": principal.role, "auth": AUTH_REQUIRED},
         "scorecards": repo.latest_scorecards(),
         "jobs": repo.load_jobs(owner=owner),
-        "names": {entry.address: entry.name for entry in repo.load_registry()},
+        "names": {entry.address: entry.name for entry in registry},
+        # Who can be hired: the same public facts the Broker's receipt prints.
+        "registry": [entry.model_dump(exclude={"test_prompt"}) for entry in registry],
+        "permissions": sorted(security.ROLES.get(principal.role, ())),
+        "roles": {role: sorted(perms) for role, perms in security.ROLES.items()} if principal.can("audit:read") else {},
     }
+
+
+def asset(path: str) -> tuple[str, bytes] | None:
+    """A file from web/assets by its bare name, or None. Names are matched against the
+    directory listing, so nothing outside it can be read."""
+    name = path.removeprefix("/assets/")
+    for file in ASSETS.rglob("*"):
+        if file.is_file() and file.relative_to(ASSETS).as_posix() == name and file.suffix in ASSET_TYPES:
+            return ASSET_TYPES[file.suffix], file.read_bytes()
+    return None
+
+
+def history(limit: int = 20) -> dict:
+    """Earlier scorecards for every agent on the list, newest first."""
+    repo = get_repository()
+    return {address: repo.scorecard_history(address, limit) for address in repo.latest_scorecards()}
+
+
+def execution_detail(execution_id: str, principal: security.Principal) -> dict | None:
+    """One execution with its timeline and credit ledger, if the caller may see it."""
+    repo = get_repository()
+    record = repo.get_execution(execution_id)
+    if record is None or not (principal.can("data:read_all") or record.get("owner") == principal.user_id):
+        return None
+    return {"execution": record, "events": repo.events(execution_id), "ledger": repo.ledger_entries(execution_id=execution_id)}
 
 
 def ask_gateway(tool: str, text: str, user: str = "", correlation_id: str = "") -> dict:
@@ -120,6 +153,12 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
             self._send(200, "text/html; charset=utf-8", PAGE.read_bytes())
+        elif path.startswith("/assets/"):
+            found = asset(path)
+            if found:
+                self._send(200, *found)
+            else:
+                self._send(404, "text/plain; charset=utf-8", b"Not found")
         elif path == "/healthz":
             healthy = get_repository().healthy()
             self._json(200 if healthy else 503, {"ok": healthy, "mode": STATE["mode"], "storage": "ok" if healthy else "unavailable"})
@@ -135,6 +174,15 @@ class Handler(BaseHTTPRequestHandler):
             if principal:
                 owner = None if principal.can("data:read_all") else principal.user_id
                 self._json(200, {"executions": get_repository().list_executions(owner=owner, limit=100)})
+        elif path == "/api/history":
+            if self._principal("data:read"):
+                self._json(200, {"history": history()})
+        elif path == "/api/execution":
+            principal = self._principal("data:read")
+            if principal:
+                wanted = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
+                found = execution_detail(wanted, principal) if wanted else None
+                self._json(200 if found else 404, found or {"ok": False, "reply": "No such execution."})
         elif path == "/api/audit":
             if self._principal("audit:read"):
                 self._json(200, {"events": get_repository().audit_events(200)})
@@ -209,8 +257,8 @@ class Handler(BaseHTTPRequestHandler):
         # Agent replies are untrusted text; the page only ever inserts them as text.
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; img-src data:; style-src 'unsafe-inline' https://fonts.googleapis.com; "
-            "font-src https://fonts.gstatic.com; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            "default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         )
         self.end_headers()
         self.wfile.write(body)

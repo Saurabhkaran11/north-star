@@ -36,6 +36,8 @@ from northstar.runtime import audit, build_services  # noqa: E402
 from northstar.scoring import Probe  # noqa: E402
 
 PAGE = ROOT / "web" / "index.html"
+ASSETS = ROOT / "web" / "assets"
+ASSET_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 MAX_TEXT = 6000
 MAX_BODY = 4 * MAX_TEXT
 
@@ -178,13 +180,25 @@ async def run_tool(tool: str, text: str, owner: str) -> dict:
 
 def snapshot() -> dict:
     repo = services().repo
+    registry = repo.load_registry()
     return {
         **STATE,
         "user": {"id": "visitor", "role": "operator", "auth": False},
         "scorecards": repo.latest_scorecards(),
         "jobs": repo.load_jobs(owner=None),
-        "names": {entry.address: entry.name for entry in repo.load_registry()},
+        "names": {entry.address: entry.name for entry in registry},
+        "registry": [entry.model_dump(exclude={"test_prompt"}) for entry in registry],
+        "permissions": sorted(security.ROLES["operator"]),
+        "roles": {},
     }
+
+
+def asset(path: str) -> tuple[str, bytes] | None:
+    name = path.removeprefix("/assets/")
+    for file in ASSETS.rglob("*"):
+        if file.is_file() and file.relative_to(ASSETS).as_posix() == name and file.suffix in ASSET_TYPES:
+            return ASSET_TYPES[file.suffix], file.read_bytes()
+    return None
 
 
 def route(raw: str) -> str:
@@ -203,8 +217,30 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 (name fixed by the Vercel P
         elif path == "/healthz":
             healthy = services().repo.healthy()
             self._json(200 if healthy else 503, {"ok": healthy, "mode": "demo", "storage": "ok" if healthy else "unavailable"})
+        elif path.startswith("/assets/"):
+            found = asset(path)
+            if found:
+                self._send(200, *found)
+            else:
+                self._send(404, "text/plain; charset=utf-8", b"Not found")
         elif path == "/api/data":
             self._json(200, snapshot())
+        elif path == "/api/history":
+            repo = services().repo
+            self._json(200, {"history": {a: repo.scorecard_history(a, 20) for a in repo.latest_scorecards()}})
+        elif path == "/api/executions":
+            # Summaries are the visitor's own text; the hosted demo shows every visitor's runs
+            # as activity, so the text is left out and the owner is not named.
+            rows = services().repo.list_executions(limit=100)
+            self._json(200, {"executions": [{**r, "summary": "", "owner": "", "sender": ""} for r in rows]})
+        elif path == "/api/execution":
+            repo = services().repo
+            wanted = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
+            record = repo.get_execution(wanted) if wanted else None
+            if record:
+                self._json(200, {"execution": {**record, "summary": "", "owner": "", "sender": ""}, "events": repo.events(wanted), "ledger": [{**e, "owner": ""} for e in repo.ledger_entries(execution_id=wanted)]})
+            else:
+                self._json(404, {"ok": False, "reply": "No such execution."})
         else:
             self._send(404, "text/plain; charset=utf-8", b"Not found")
 
@@ -213,7 +249,9 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 (name fixed by the Vercel P
             return self._send(404, "text/plain; charset=utf-8", b"Not found")
         # Only this page may ask, never another site open in the same browser.
         origin, host = self.headers.get("Origin"), self.headers.get("Host", "")
-        if (origin and origin != f"https://{host}") or self.headers.get("Content-Type") != "application/json":
+        # Same origin only. Plain http is accepted for a loopback host, so this can be tried locally.
+        same = {f"https://{host}"} | ({f"http://{host}"} if host.split(":")[0] in ("127.0.0.1", "localhost") else set())
+        if (origin and origin not in same) or self.headers.get("Content-Type") != "application/json":
             return self._json(403, {"ok": False, "reply": "Request refused.", "seconds": 0.0})
         try:
             length = int(self.headers.get("Content-Length", 0))
@@ -257,8 +295,8 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 (name fixed by the Vercel P
         # Agent replies are untrusted text; the page only ever inserts them as text.
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; img-src data:; style-src 'unsafe-inline' https://fonts.googleapis.com; "
-            "font-src https://fonts.gstatic.com; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            "default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         )
         self.end_headers()
         self.wfile.write(body)

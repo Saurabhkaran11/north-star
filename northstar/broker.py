@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field
 
@@ -109,19 +111,43 @@ def enforce(
     return hires, dropped
 
 
+def _status(h: Hire) -> str:
+    if h.probe and h.probe.replied and h.usable is False:
+        return f"failed check: {h.check_note}"
+    if h.probe and h.probe.replied:
+        return f"answered in {h.probe.latency_s:.1f}s" + (" (not checked)" if h.usable is None else "")
+    return f"no answer ({h.probe.error if h.probe and h.probe.error else 'unknown'})"
+
+
+def job_record(need: str, budget: int, hires: list[Hire], dropped: list[str], unmet: str, answer: str) -> dict:
+    """The same facts as the receipt, as data, for the dashboard."""
+    return {
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "need": need,
+        "budget": budget,
+        "spent": sum(h.entry.price for h in hires if h.delivered),
+        "hires": [
+            {
+                "name": h.entry.name,
+                "creator": h.entry.creator,
+                "price": h.entry.price,
+                "score": h.score,
+                "status": _status(h),
+                "delivered": h.delivered,
+            }
+            for h in hires
+        ],
+        "dropped": dropped,
+        "unmet": unmet.strip(),
+        "answer": answer,
+    }
+
+
 def receipt(hires: list[Hire], dropped: list[str], budget: int, unmet: str) -> str:
     lines = ["**Receipt**", "", "| Agent | Creator | Price | Test score | Result |", "|---|---|---|---|---|"]
     for h in hires:
         score = f"{h.score:.0f}/100" if h.score is not None else "not tested"
-        if h.probe and h.probe.replied and h.usable is False:
-            status = f"failed check: {h.check_note}"
-        elif h.probe and h.probe.replied:
-            status = f"answered in {h.probe.latency_s:.1f}s"
-            if h.usable is None:
-                status += " (not checked)"
-        else:
-            status = f"no answer ({h.probe.error if h.probe and h.probe.error else 'unknown'})"
-        lines.append(f"| {h.entry.name} | {h.entry.creator} | {h.entry.price} | {score} | {status} |")
+        lines.append(f"| {h.entry.name} | {h.entry.creator} | {h.entry.price} | {score} | {_status(h)} |")
     used = sum(h.entry.price for h in hires if h.delivered)
     lines += ["", f"Credits for agents that delivered: {used} of {budget} budget."]
     lines.append("Credits are paid on the marketplace; this receipt records what was used and who made it.")
@@ -169,12 +195,14 @@ async def run_broker(
     registry: list[RegistryEntry],
     scorecards: dict[str, dict],
     text: str,
+    record: Callable[[dict], None] | None = None,
 ) -> str:
+    """`record` receives a job record whenever agents were hired (the dashboard stores these)."""
     need, budget = parse_need(text)
     if len(need.split()) < 3:
         return HELP
     if not registry:
-        return "My registry is empty, so I have nobody to hire yet. Add agents to data/registry.json."
+        return "I have no agents to hire yet. My owner needs to add some to my registry before I can take jobs."
 
     try:
         plan = (
@@ -188,7 +216,7 @@ async def run_broker(
             )
         ).parsed
     except LLMError as e:
-        return f"I could not plan this job because the planner was unavailable ({e.kind}). Nothing was hired."
+        return f"Nothing was hired: I could not plan this job because {e.plain}. Send it again in a minute."
 
     hires, dropped = enforce(plan, registry, scorecards, budget)
     if not hires:
@@ -201,6 +229,8 @@ async def run_broker(
     await _check_replies(llm, hires)
     answered = [h for h in hires if h.delivered]
     if not answered:
+        if record:
+            record(job_record(need, budget, hires, dropped, plan.unmet, ""))
         return "None of the hired agents returned a usable answer, so there is no result.\n\n" + receipt(hires, dropped, budget, plan.unmet)
 
     outputs = "\n\n".join(
@@ -217,8 +247,10 @@ async def run_broker(
         ).parsed.answer
     except LLMError as e:
         # Still hand over what was bought, unmerged, rather than losing the work.
-        merged = f"(The merge step was unavailable: {e.kind}. Raw agent outputs follow.)\n\n" + "\n\n".join(
+        merged = f"(Not merged because {e.plain}. Each agent's own answer follows.)\n\n" + "\n\n".join(
             f"**{h.entry.name}**\n{h.probe.text}" for h in answered
         )
 
+    if record:
+        record(job_record(need, budget, hires, dropped, plan.unmet, merged))
     return f"{merged}\n\n---\n{receipt(hires, dropped, budget, plan.unmet)}"

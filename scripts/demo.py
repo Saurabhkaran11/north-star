@@ -17,7 +17,8 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-os.environ["NORTHSTAR_DATA_DIR"] = tempfile.mkdtemp(prefix="northstar-demo-")
+# Set NORTHSTAR_DATA_DIR yourself to keep the results, for example to show them on the dashboard.
+os.environ.setdefault("NORTHSTAR_DATA_DIR", tempfile.mkdtemp(prefix="northstar-demo-"))
 
 from uagents import Agent, Bureau, Context, Protocol  # noqa: E402
 from uagents_core.contrib.protocols.chat import (  # noqa: E402

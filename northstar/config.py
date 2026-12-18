@@ -22,6 +22,7 @@ MAX_REPLY_CHARS = int(os.environ.get("NORTHSTAR_MAX_REPLY_CHARS", "20000"))
 DATA_DIR = Path(os.environ.get("NORTHSTAR_DATA_DIR", REPO_ROOT / "data"))
 SCORECARDS_PATH = DATA_DIR / "scorecards.json"
 REGISTRY_PATH = DATA_DIR / "registry.json"
+JOBS_PATH = DATA_DIR / "jobs.json"
 
 # Agentverse mailbox lets ASI:One reach an agent running on a laptop.
 USE_MAILBOX = os.environ.get("NORTHSTAR_MAILBOX", "1") == "1"

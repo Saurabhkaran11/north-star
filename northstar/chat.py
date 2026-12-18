@@ -110,7 +110,7 @@ def make_chat_agent(
             reply = await handler(text, lambda address, body: caller.call(ctx, address, body))
         except Exception:
             ctx.logger.exception("handler failed")
-            reply = "Sorry, something went wrong on my side. Please try again."
+            reply = "That request failed on my side and nothing was saved. Send it again."
         await ctx.send(sender, ChatMessage([TextContent(reply), EndSessionContent()]))
 
     @protocol.on_message(ChatAcknowledgement)

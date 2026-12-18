@@ -105,6 +105,15 @@ def consistency_score(probes: list[Probe]) -> float:
     return WEIGHTS["consistency"] * sum(checks) / len(checks)
 
 
+def verdict_line(total: float) -> str:
+    """The three bands a buyer sees. The dashboard uses the same cut-offs."""
+    if total >= 70:
+        return "Verdict: worked as claimed."
+    if total >= 40:
+        return "Verdict: answered, with problems."
+    return "Verdict: did not deliver."
+
+
 @dataclass
 class Scorecard:
     address: str
@@ -133,6 +142,7 @@ class Scorecard:
             headline = f"**North Star score: {self.total:.0f}/60 (quality not graded)**"
         lines = [
             headline,
+            verdict_line(self.total) if self.graded else "Verdict: incomplete. Run the test again for a full score.",
             f"Agent: `{self.address}`",
             f"Replied to {self.replies} of {self.runs} test runs, median reply time {latency}.",
             "",

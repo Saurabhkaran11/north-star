@@ -106,3 +106,17 @@ Sources: [README guidelines](https://docs.agentverse.ai/documentation/agent-disc
 [ranking](https://docs.agentverse.ai/documentation/agent-optimization/ranking),
 [setup guide](https://docs.agentverse.ai/documentation/agent-discovery/setup-guide),
 [mailbox](https://uagents.fetch.ai/docs/agentverse/mailbox).
+
+## Dashboard
+
+A read-only page showing every scorecard the Inspector has saved and every job the Broker
+has run. It refreshes itself every few seconds.
+
+```
+python scripts/dashboard.py                      # http://127.0.0.1:8200, live data
+NORTHSTAR_DATA_DIR=/tmp/ns-demo python scripts/demo.py && \
+NORTHSTAR_DATA_DIR=/tmp/ns-demo python scripts/dashboard.py   # sample data
+```
+
+Verdict bands (also the first line under the score in chat replies): 70 and over
+"worked as claimed", 40 to 69 "answered, with problems", under 40 "did not deliver".

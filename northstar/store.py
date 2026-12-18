@@ -48,5 +48,14 @@ def save_scorecard(card: dict, path: Path | None = None) -> None:
     _write(path, cards)
 
 
+def load_jobs(path: Path | None = None) -> list[dict]:
+    return _read(path or config.JOBS_PATH, [])
+
+
+def save_job(job: dict, path: Path | None = None) -> None:
+    path = path or config.JOBS_PATH
+    _write(path, (load_jobs(path) + [job])[-50:])  # keep the 50 most recent
+
+
 def load_registry(path: Path | None = None) -> list[RegistryEntry]:
     return [RegistryEntry(**e) for e in _read(path or config.REGISTRY_PATH, [])]

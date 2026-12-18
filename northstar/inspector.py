@@ -103,7 +103,7 @@ async def inspect(
             **common,
             verdict=None,
             graded=False,
-            reason=f"The agent replied, but the quality grader was unavailable ({e.kind}).",
+            reason=f"The agent replied, but quality was not graded because {e.plain}.",
         )
 
     return build_scorecard(

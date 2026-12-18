@@ -151,6 +151,17 @@ async def test_broker_planner_down_hires_nobody():
     assert "Nothing was hired" in out
 
 
+async def test_broker_records_the_job_for_the_dashboard():
+    plan = {"steps": [step("Namer").model_dump(), step("Flyer").model_dump()], "unmet": "plan"}
+    llm = FakeLLM({"BrokerPlan": lambda s, u: plan, "JudgeVerdict": lambda s, u: GOOD.model_dump()})
+    call = stub_call({ADDR_A: [Probe(True, 1.2, "Frost & Found")], ADDR_B: [Probe(False, error="no reply within 60s")]})
+    jobs: list[dict] = []
+    await run_broker(call, llm, REGISTRY, CARDS, "Launch my winter pop-up shop. Budget: 40 credits", record=jobs.append)
+    (job,) = jobs
+    assert job["spent"] == 10 and job["budget"] == 40 and job["unmet"] == "plan"
+    assert [(h["name"], h["delivered"]) for h in job["hires"]] == [("Namer", True), ("Flyer", False)]
+
+
 BAD = JudgeVerdict(addresses_prompt=False, matches_claim=False, substantive=False, free_of_errors=False, reason="Error message, no flyer.")
 
 

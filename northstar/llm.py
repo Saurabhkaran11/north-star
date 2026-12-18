@@ -24,6 +24,16 @@ class LLMError(RuntimeError):
         super().__init__(message)
         self.kind = kind  # "refusal" | "truncated" | "unparsed" | "api"
 
+    @property
+    def plain(self) -> str:
+        """The failure in words a chat user understands."""
+        return {
+            "api": "the language model could not be reached",
+            "refusal": "the language model declined the request",
+            "truncated": "the language model's answer was cut off",
+            "unparsed": "the language model returned an unreadable answer",
+        }.get(self.kind, "the language model failed")
+
 
 @dataclass
 class LLMResult(Generic[T]):

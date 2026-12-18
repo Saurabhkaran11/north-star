@@ -23,7 +23,9 @@ def build(seed: str | None = None, mailbox: bool | None = None, llm: LLM | None 
 
     async def handle(text: str, call) -> str:
         # Read both files per request so new registry entries and scorecards apply at once.
-        return await run_broker(call, llm, store.load_registry(), store.load_scorecards(), text)
+        return await run_broker(
+            call, llm, store.load_registry(), store.load_scorecards(), text, record=store.save_job
+        )
 
     return make_chat_agent(
         name=NAME,

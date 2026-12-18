@@ -25,7 +25,7 @@ def build(seed: str | None = None, mailbox: bool | None = None, llm: LLM | None 
         try:
             return await rewrite_listing(llm, text, store.load_scorecards())
         except LLMError as e:
-            return f"I could not rewrite the listing right now ({e.kind}). Please try again."
+            return f"Your listing is unchanged: {e.plain}. Send it again in a minute."
 
     return make_chat_agent(
         name=NAME,

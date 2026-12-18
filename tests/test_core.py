@@ -184,3 +184,23 @@ async def test_broker_check_unavailable_is_labelled_not_guessed():
     llm = FakeLLM({"BrokerPlan": lambda s, u: plan, "JudgeVerdict": boom})
     out = await run_broker(stub_call({ADDR_A: [Probe(True, 1.0, "Frost & Found")]}), llm, REGISTRY, CARDS, "Name my winter shop")
     assert "answered in 1.0s (not checked)" in out and "Frost & Found" in out
+
+
+async def test_missing_credentials_become_an_llm_error(monkeypatch):
+    import anthropic
+
+    from northstar.llm import ClaudeLLM
+
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", "/nonexistent-northstar-test")
+
+    class NoCredentialsMessages:
+        async def parse(self, **kwargs):
+            raise TypeError("Could not resolve authentication method. Expected one of api_key...")
+
+    client = anthropic.AsyncAnthropic(api_key="placeholder-not-used")
+    client.beta.messages.parse = NoCredentialsMessages().parse
+    with pytest.raises(LLMError) as caught:
+        await ClaudeLLM(client=client).structured(system="s", user="u", schema=JudgeVerdict)
+    assert caught.value.kind == "api" and "credentials" in str(caught.value)

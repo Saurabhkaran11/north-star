@@ -74,6 +74,13 @@ class ClaudeLLM:
             raise LLMError("api", f"Claude API error {e.status_code}: {e.message}") from e
         except anthropic.APIConnectionError as e:
             raise LLMError("api", "Could not reach the Claude API") from e
+        except anthropic.AnthropicError as e:
+            raise LLMError("api", f"Claude client error: {e}") from e
+        except TypeError as e:
+            # The SDK raises a bare TypeError when it finds no credentials at all.
+            if "authentication" not in str(e):
+                raise
+            raise LLMError("api", "No Claude credentials found: run `ant auth login` or set ANTHROPIC_API_KEY") from e
 
         if response.stop_reason == "refusal":
             raise LLMError("refusal", "The model declined this request")

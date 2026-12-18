@@ -9,7 +9,7 @@ import { partsOf, timeline, last, jobFlow, stages, stageName, agentTimes } from 
 import { toolName, about, took } from "./pages-agents.js";
 import { drafts, tabs, bind, noAsk, samples, submitButton, failed } from "./pages-tools.js";
 
-const ui = { exState: "all", exTool: "all", linked: "" };
+const ui = { exState: "all", exTool: "all", linked: "", from: 0, to: 0 };
 const credits = n => plural(n, "credit");
 const jobLink = id => "#/broker/job/" + encodeURIComponent(id);
 
@@ -133,16 +133,16 @@ export function broker({ parts, query, rerender }) {
     return base;
   }
   if (tab === "executions") {
-    if (location.hash !== ui.linked) { ui.linked = location.hash; if (query.get("state")) { ui.exState = query.get("state"); ui.exTool = "all"; }
+    if (location.hash !== ui.linked) { ui.linked = location.hash; if ([...query.keys()].some(k => k !== "open")) Object.assign(ui, { exState: query.get("state") || "all", exTool: query.get("tool") || "all" }); Object.assign(ui, { from: Number(query.get("from")) || 0, to: Number(query.get("to")) || 0 });
       const open = query.get("open"); if (open) queueMicrotask(() => modal("Execution", executionDetail(open))); }
     const active = s => LIVE.includes(s) || s === "awaiting_approval";
-    const states = [...new Set(["all", "active", "succeeded", "failed", ...executions.map(x => x.state)])], tools = ["all", ...new Set(executions.map(x => x.agent))], out = el("div");
-    const draw = () => out.replaceChildren(executionTable(executions.filter(x => (ui.exState === "all" || (ui.exState === "active" ? active(x.state) : x.state === ui.exState)) && (ui.exTool === "all" || x.agent === ui.exTool))));
+    const states = [...new Set(["all", "active", "succeeded", "failed", ui.exState, ...executions.map(x => x.state)])], tools = ["all", ...new Set([...(ui.exTool === "all" ? [] : [ui.exTool]), ...executions.map(x => x.agent)])], out = el("div");
+    const draw = () => out.replaceChildren(executionTable(executions.filter(x => (!ui.to || (new Date(x.created_at) >= ui.from && new Date(x.created_at) < ui.to)) && (ui.exState === "all" || (ui.exState === "active" ? active(x.state) : x.state === ui.exState)) && (ui.exTool === "all" || x.agent === ui.exTool))));
     const pick = (key, options, label, name = v => v) => { const s = el("select", { onchange: e => { ui[key] = e.target.value; draw(); } }, options.map(o => el("option", { value: o, selected: ui[key] === o }, o === "all" ? "All" : name(o)))); return field(label, s); };
     if (ex?.error) body.append(errorState(ex.error, rerender));
     else if (!ex) body.append(skeleton());
     else if (!executions.length) body.append(emptyState("No executions yet", "Every request to the Inspector, Listing Doctor or Broker is recorded here with its steps.", linkButton("Give the Broker a job", "#/broker", "primary")));
-    else { draw(); body.append(el("div", "toolbar", pick("exState", states, "Status", s => (s === "active" ? "Active" : stateName(s))), pick("exTool", tools, "Tool", toolName)), out); }
+    else { draw(); body.append(el("div", "toolbar", pick("exState", states, "Status", s => (s === "active" ? "Active" : stateName(s))), pick("exTool", tools, "Tool", toolName)), ui.to ? el("p", "row", `Only runs started from ${when(new Date(ui.from))} to ${when(new Date(ui.to))}.`, el("a", { class: "link", href: "#/broker/executions" }, "Show all times")) : "", out); }
     return base;
   }
 

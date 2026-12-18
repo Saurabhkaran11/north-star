@@ -32,7 +32,7 @@ export function codeBlock(samples, { title = "", wrap = false } = {}) {
   }); } else { pre.setAttribute("role", "region"); pre.setAttribute("aria-label", title || samples[0].label); }
   pre.id = id;
   function pick(s) {
-    current = s; pre.replaceChildren(highlight(s.text, s.lang));
+    current = s; copy.textContent = "Copy"; pre.replaceChildren(highlight(s.text, s.lang));
     if (samples.length > 1) { [...tabs.children].forEach((b, i) => { b.setAttribute("aria-selected", samples[i] === s); b.tabIndex = samples[i] === s ? 0 : -1; }); pre.setAttribute("aria-labelledby", `${id}-${s.lang}`); }
   }
   pick(current);

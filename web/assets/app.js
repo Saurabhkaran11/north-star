@@ -3,7 +3,8 @@ import { $, el, icon, store, subscribe, refresh, restoreRuns, api, can, agents, 
 import { overview, marketplace, agentList, profile, compare } from "./pages-agents.js";
 import { inspector, doctor } from "./pages-tools.js";
 import { broker } from "./pages-broker.js";
-import { analytics, developers, admin } from "./pages-admin.js";
+import { analytics, admin } from "./pages-admin.js";
+import { developers } from "./pages-developers.js";
 
 const PAGES = [
   { key: "overview", group: "Workspace", hot: "o", label: "Overview", view: overview, d: "M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z" },

@@ -1,112 +1,78 @@
-// Analytics, Developers, Administration. Each shows only what the server really provides.
+// Analytics and Administration. Each shows only what the server really provides.
 import {
-  el, store, need, agents, can, RANGES, inRange, mean, num, plural, when, shortAddr,
-  badge, table, emptyState, errorState, skeleton, stat, card, linkButton, segmented, field, copyButton,
+  el, store, need, agents, can, RANGES, inRange, mean, num, secs, plural, when, shortAddr, metrics as keyFigures, scoreLine,
+  badge, table, emptyState, errorState, skeleton, stat, card, linkButton, segmented, field,
   download, csv, BANDS,
 } from "./core.js";
-import { lineChart, stackChart, hbars, buckets } from "./charts.js";
-import { toolName } from "./pages-agents.js";
+import { lineChart, stackChart, hbars, sparkline, buckets } from "./charts.js";
+import { toolName, took, median } from "./pages-agents.js";
 
-const ui = { range: "all", auditQ: "" };
-const secs = x => (new Date(x.updated_at) - new Date(x.created_at)) / 1000;
+const ui = { range: "all", tool: "", agent: "", auditQ: "" };
 const pct = (n, d) => (d ? `${num(100 * n / d)}%` : "n/a");
+/** For the large figures, where "under 0.1s" would wrap. */
+const brief = s => secs(s).replace("under ", "< ");
+const ended = x => ["succeeded", "failed"].includes(x.state);
 
 // ---------------------------------------------------------------- Analytics
+/** How the language model and the agents behaved, as this process counted it. */
+function processCard(m) {
+  const names = { agent_call_seconds: "Messages to hired or tested agents" };
+  const rows = Object.entries(m.timings || {}).filter(([k]) => !k.startsWith("span_")).map(([k, t]) => ({ ...t, name: names[k] || (k.startsWith("request_seconds") ? `Requests to the ${toolName(k.match(/agent=([\w-]+)/)?.[1] || "")}` : k.replace(/_/g, " ")) }));
+  return el("section", "card flush", el("div", "card-head", el("h2", {}, "Model usage and speed"), el("p", "muted small", "Counted by this server process since it started, so the filters above do not apply. Agents that run as separate processes keep their own counts.")),
+    el("div", "pad stack", m.llm.calls ? el("dl", "grid stats", stat("Model calls", num(m.llm.calls), `${num(m.llm.failed)} failed`), stat("Input tokens", num(m.llm.input_tokens)), stat("Output tokens", num(m.llm.output_tokens)), stat("Estimated cost", `$${num(m.llm.cost_usd, 4)}`, "from published prices")) : el("p", {}, "No language model call has been counted here, so there are no tokens or cost to show."),
+      rows.length ? table({ label: "Response times", pageSize: 0, columns: [{ label: "Measured", cell: t => t.name }, { label: "Count", num: true, cell: t => num(t.count) }, { label: "Median", num: true, cell: t => secs(t.p50_s) }, { label: "95 in 100 within", num: true, cell: t => secs(t.p95_s) }, { label: "Slowest", num: true, cell: t => secs(t.max_s) }], rows }) : null));
+}
 export function analytics({ rerender }) {
   const d = store.data, ex = need("/api/executions"), hist = need("/api/history");
-  const metrics = can("metrics:read") ? need("/api/metrics") : null;
-  const body = el("div", "stack");
-  const base = { title: "Analytics", lede: "Computed from the executions, evaluations and receipts this server has stored.", crumbs: [], actions: [segmented("Period", RANGES, ui.range, v => { ui.range = v; rerender(); })], body };
-  if (ex?.error) { body.append(errorState(ex.error, rerender)); return base; }
+  const metrics = can("metrics:read") ? need("/api/metrics") : null, body = el("div", "stack");
+  const base = { title: "Analytics", lede: "Worked out from the runs, evaluations and receipts this server has stored.", crumbs: [], body };
+  if (ex?.error || hist?.error) { body.append(errorState(ex?.error || hist.error, rerender)); return base; }
   if (!ex || !hist) { body.append(skeleton(true)); return base; }
-  const runs = ex.value.executions.filter(x => inRange(x.created_at, ui.range));
-  const cards = Object.values(hist.value?.history || {}).flat().filter(c => inRange(c.created_at, ui.range));
-  const jobs = d.jobs.filter(j => inRange(j.created_at, ui.range));
-  if (!runs.length && !cards.length && !jobs.length) {
-    body.append(emptyState("No activity in this period", "Analytics are built from real requests. Run an evaluation or a Broker job, or pick a longer period.", linkButton("Test an agent", "#/inspector", "primary")));
+  const all = ex.value.executions, histories = hist.value?.history || {};
+  const pick = (label, key, options) => field(label, el("select", { id: "an-" + key, onchange: e => { ui[key] = e.target.value; rerender(); } }, el("option", { value: "" }, "All"), options.map(([v, n]) => el("option", { value: v, selected: ui[key] === v }, n))));
+  const known = agents().filter(a => a.card || d.jobs.some(j => j.hires?.some(h => h.address === a.address)));
+  body.append(el("div", "toolbar", el("div", "field fit", el("span", "label", "Period"), segmented("Period", RANGES, ui.range, v => { ui.range = v; rerender(); })),
+    pick("Tool", "tool", [...new Set(all.map(x => x.agent))].map(a => [a, toolName(a)])), pick("Agent tested or hired", "agent", known.map(a => [a.address, a.name]))));
+  const runs = all.filter(x => inRange(x.created_at, ui.range) && (!ui.tool || x.agent === ui.tool));
+  const cards = Object.values(histories).flat().filter(c => inRange(c.created_at, ui.range) && (!ui.agent || c.address === ui.agent));
+  const jobs = d.jobs.filter(j => inRange(j.created_at, ui.range)), hires = jobs.flatMap(j => (j.hires || []).map(h => ({ ...h, job: j }))).filter(h => !ui.agent || h.address === ui.agent);
+  if (!runs.length && !cards.length && !hires.length) {
+    body.append(emptyState("Nothing matches these filters", "Analytics come from real requests. Widen the filters, or run an evaluation or a Broker job.", el("button", { class: "btn", type: "button", onclick: () => { Object.assign(ui, { range: "all", tool: "", agent: "" }); rerender(); } }, "Clear filters"), linkButton("Test an agent", "#/inspector", "primary")));
     return base;
   }
-  const done = runs.filter(x => ["succeeded", "failed"].includes(x.state)), ok = runs.filter(x => x.state === "succeeded");
-  const hires = jobs.flatMap(j => j.hires || []), delivered = hires.filter(h => h.delivered);
-  const stats = el("dl", "grid stats");
-  stats.append(
-    stat("Executions", num(runs.length), `${ok.length} succeeded, ${runs.filter(x => x.state === "failed").length} failed`),
-    stat("Success rate", pct(ok.length, done.length), "of executions that finished"),
-    stat("Median duration", done.length ? [num([...done].map(secs).sort((a, b) => a - b)[Math.floor(done.length / 2)], 1), el("small", {}, " s")] : "n/a", "finished executions"),
-    stat("Evaluations", num(cards.length), cards.length ? `average score ${num(mean(cards.map(c => c.total)))}` : "none in this period"),
-    stat("Hires delivered", pct(delivered.length, hires.length), `${delivered.length} of ${hires.length} hires passed the check`),
-    stat("Credits spent", num(jobs.reduce((s, j) => s + j.spent, 0)), `of ${num(jobs.reduce((s, j) => s + j.budget, 0))} budgeted`));
-  body.append(stats);
+  const done = runs.filter(ended), ok = runs.filter(x => x.state === "succeeded"), delivered = hires.filter(h => h.delivered), graded = cards.filter(c => c.graded !== false), answered = cards.filter(c => c.median_latency_s != null);
+  body.append(keyFigures([
+    { title: "Runs", items: [{ label: "Started", value: num(runs.length), href: "#/broker/executions" + (ui.tool ? "?tool=" + ui.tool : "") }, { label: "Succeeded", value: pct(ok.length, done.length), help: `${ok.length} of ${done.length} runs that finished. Cancelled runs and rejected plans are not counted as failures.` }, { label: "Typical time", value: brief(median(done.map(took))), help: "The middle value of all finished runs, so one slow run does not distort it." }] },
+    { title: "Evaluations", items: [{ label: "Tests", value: num(cards.length) }, { label: "Average score", value: graded.length ? num(mean(graded.map(c => c.total))) : "n/a", help: "Fully graded tests only." }, { label: "Typical reply", value: answered.length ? brief(median(answered.map(c => c.median_latency_s))) : "n/a" }] },
+    { title: "Hiring", items: [{ label: "Hires", value: num(hires.length) }, { label: "Passed the check", value: pct(delivered.length, hires.length) }, { label: "Credits paid", value: num(delivered.reduce((s, h) => s + h.price, 0)) }] }]));
 
-  const perDay = buckets(runs).map(g => ({ x: g.x, title: g.title, ok: g.items.filter(x => x.state === "succeeded").length, bad: g.items.filter(x => x.state === "failed").length, other: g.items.filter(x => !["succeeded", "failed"].includes(x.state)).length }));
-  const tools = [...new Set(runs.map(x => x.agent))].map(a => { const mine = runs.filter(x => x.agent === a), fin = mine.filter(x => ["succeeded", "failed"].includes(x.state)); return { a, n: mine.length, ok: mine.filter(x => x.state === "succeeded").length, fin: fin.length, avg: mean(fin.map(secs)) }; });
-  body.append(el("div", "grid two",
-    card("Executions per day", stackChart(perDay, { label: "Executions by day" })),
-    el("section", "card flush", el("div", "card-head", el("h2", {}, "By tool")), table({ label: "Executions by tool", pageSize: 0, empty: "No executions in this period.", columns: [
-      { label: "Tool", cell: t => toolName(t.a) }, { label: "Executions", num: true, cell: t => t.n }, { label: "Success rate", num: true, cell: t => pct(t.ok, t.fin) }, { label: "Average duration", num: true, cell: t => (t.avg == null ? "n/a" : `${num(t.avg, 1)}s`) }], rows: tools }))));
+  const groups = buckets(runs), between = g => `#/broker/executions?from=${g.from}&to=${g.to}${ui.tool ? "&tool=" + ui.tool : ""}`;
+  const perDay = groups.map(g => ({ x: g.x, title: g.title, href: between(g), ok: g.items.filter(x => x.state === "succeeded").length, bad: g.items.filter(x => x.state === "failed").length, other: g.items.filter(x => !ended(x)).length }));
+  const tools = [...new Set(runs.map(x => x.agent))].map(a => { const mine = runs.filter(x => x.agent === a), fin = mine.filter(ended); return { a, n: mine.length, ok: fin.filter(x => x.state === "succeeded").length, bad: fin.filter(x => x.state === "failed").length, fin: fin.length, mid: median(fin.map(took)) }; });
+  body.append(el("div", "grid two", card("Runs over time", el("p", "muted small", "Select a column to see its runs."), stackChart(perDay, { label: "Runs over time" })),
+    el("section", "card flush", el("div", "card-head", el("h2", {}, "By tool")), table({ label: "Runs by tool", pageSize: 0, empty: "No runs match.", rows: tools, columns: [
+      { label: "Tool", cell: t => el("a", { class: "title", href: "#/broker/executions?tool=" + t.a }, toolName(t.a)) }, { label: "Runs", num: true, cell: t => t.n }, { label: "Failed", num: true, cell: t => (t.bad ? el("a", { class: "link", href: `#/broker/executions?tool=${t.a}&state=failed` }, String(t.bad)) : "0") },
+      { label: "Succeeded", num: true, cell: t => pct(t.ok, t.fin) }, { label: "Typical time", num: true, cell: t => secs(t.mid) }] }))));
 
-  const verdicts = BANDS.map(b => ({ label: b.label, value: cards.filter(c => c.graded !== false && c.total >= b.min && c.total < (b.min === 70 ? 101 : b.min === 40 ? 70 : 40)).length }));
-  verdicts.push({ label: "Quality not graded", value: cards.filter(c => c.graded === false).length });
-  const latency = buckets(cards.filter(c => c.median_latency_s != null)).map(g => ({ x: g.x, title: g.title, y: mean(g.items.map(c => c.median_latency_s)) }));
-  body.append(el("div", "grid two",
-    card("Evaluation verdicts", cards.length ? hbars(verdicts) : el("p", "muted small", "No evaluations in this period.")),
-    card("Agent reply time", el("p", "muted small", "Average of each day's median reply times, in seconds."), lineChart(latency, { label: "Average reply time by day", unit: "s" }))));
+  const people = known.filter(a => !ui.agent || a.address === ui.agent).map(a => { const mine = cards.filter(c => c.address === a.address), hired = hires.filter(h => h.address === a.address), good = hired.filter(h => h.delivered), full = mine.filter(c => c.graded !== false);
+    return { a, tests: mine.length, now: mine[0], avg: full.length ? mean(full.map(c => c.total)) : null, trend: [...full].reverse().map(c => c.total), hired: hired.length, good: good.length, paid: good.reduce((s, h) => s + h.price, 0) }; }).filter(r => r.tests || r.hired);
+  body.append(el("section", "card flush", el("div", "card-head", el("h2", {}, "Agent performance"), el("p", "muted small", "Tests by the Inspector beside results in real jobs. Select an agent for its full record.")), table({ label: "Agent performance", pageSize: 10, sortBy: "Average score", rows: people, empty: "No agent was tested or hired in this period.", columns: [
+    { label: "Agent", sort: r => r.a.name, cell: r => el("a", { class: "title", href: "#/agents/" + r.a.address }, r.a.name) }, { label: "Newest score", sort: r => r.now?.total ?? -1, cell: r => scoreLine(r.now) }, { label: "Average score", num: true, sort: r => r.avg ?? -1, cell: r => (r.avg == null ? "n/a" : num(r.avg)) },
+    { label: "Trend", cell: r => sparkline(r.trend) }, { label: "Tests", num: true, sort: r => r.tests, cell: r => r.tests }, { label: "Hired", num: true, sort: r => r.hired, cell: r => r.hired }, { label: "Passed", num: true, sort: r => (r.hired ? r.good / r.hired : -1), cell: r => pct(r.good, r.hired) }, { label: "Credits earned", num: true, sort: r => r.paid, cell: r => num(r.paid) }] })));
 
-  const spend = new Map();
-  for (const h of delivered) spend.set(h.name, (spend.get(h.name) || 0) + h.price);
-  const spendRows = [...spend.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([label, value]) => ({ label, value }));
-  const scoreByDay = buckets(cards).map(g => ({ x: g.x, title: g.title, y: mean(g.items.map(c => c.total)) }));
-  body.append(el("div", "grid two",
-    card("Credits paid, by agent", spendRows.length ? hbars(spendRows, { unit: " cr" }) : el("p", "muted small", "No credits were paid in this period.")),
-    card("Average evaluation score", lineChart(scoreByDay, { label: "Average evaluation score by day", max: 100 }))));
+  const series = (rows, value) => buckets(rows).map(g => ({ x: g.x, title: g.title, y: g.items.length ? mean(g.items.map(value)) : null, note: `average of ${plural(g.items.length, "test")}` }));
+  body.append(el("div", "grid two", card("Quality over time", el("p", "muted small", "Average score of fully graded tests, out of 100."), lineChart(series(graded, c => c.total), { label: "Average score over time", max: 100, what: "average score" })),
+    card("Reply time", el("p", "muted small", "Average of each test's median reply, for tests that got an answer."), lineChart(series(answered, c => c.median_latency_s), { label: "Average reply time", unit: "s", what: "average reply" }))));
 
-  if (metrics?.value) {
-    const m = metrics.value, timings = Object.entries(m.timings || {}).map(([name, t]) => ({ name, ...t }));
-    body.append(card("Language model usage", el("p", "muted small", "Counted by this server process since it last started. Agents running as separate processes keep their own counts."),
-      el("dl", "grid stats", stat("Model calls", num(m.llm.calls), `${num(m.llm.failed)} failed`), stat("Input tokens", num(m.llm.input_tokens)), stat("Output tokens", num(m.llm.output_tokens)), stat("Estimated cost", `$${num(m.llm.cost_usd, 4)}`, "from published prices")),
-      timings.length ? table({ label: "Timings", pageSize: 8, columns: [{ label: "Measurement", cell: t => el("code", {}, t.name) }, { label: "Count", num: true, cell: t => t.count }, { label: "Median", num: true, cell: t => `${t.p50_s}s` }, { label: "95th percentile", num: true, cell: t => `${t.p95_s}s` }, { label: "Slowest", num: true, cell: t => `${t.max_s}s` }], rows: timings }) : null));
-  }
+  const verdicts = BANDS.map((b, i) => ({ label: b.label, value: graded.filter(c => c.total >= b.min && (i === 0 || c.total < BANDS[i - 1].min)).length }));
+  if (graded.length < cards.length) verdicts.push({ label: "Quality not graded", value: cards.length - graded.length });
+  const unpaid = hires.filter(h => !h.delivered).sort((x, y) => (x.job.created_at < y.job.created_at ? 1 : -1));
+  body.append(el("div", "grid two", card("Verdicts", cards.length ? hbars(verdicts) : el("p", "muted", "No evaluations match.")),
+    el("section", "card flush", el("div", "card-head", el("h2", {}, "Why hires were not paid")), table({ label: "Hires that were not paid", pageSize: 5, empty: "Every hire that matches passed its check.", rows: unpaid, columns: [{ label: "Agent", cell: h => h.name }, { label: "Reason", cell: h => el("span", "wrap", h.status[0].toUpperCase() + h.status.slice(1)) }, { label: "Job", cell: h => (h.job.execution_id ? el("a", { class: "link", href: "#/broker/job/" + h.job.execution_id, "aria-label": `Open the job from ${when(h.job.created_at)}` }, "Open") : when(h.job.created_at)) }] }))));
+  if (metrics?.value) body.append(processCard(metrics.value));
+  body.append(el("p", "muted small", "The server returns its newest 100 runs and up to 20 tests for each agent, so older activity may be missing from these figures."));
+  base.actions = [el("button", { class: "btn", type: "button", onclick: () => download("north-star-runs.csv", csv([["started", "tool", "state", "seconds", "id"], ...runs.map(x => [x.created_at, toolName(x.agent), x.state, took(x), x.id])]), "text/csv") }, "Export runs (CSV)")];
   return base;
-}
-
-// ---------------------------------------------------------------- Developers
-const FORMATS = [
-  ["Inspector", "Test an agent", "agent1q…\nclaim: Summarises any text in 3 bullet points\nruns: 2\nprompt: Summarise in 3 bullets: The council voted 6-3 to add bike lanes."],
-  ["Inspector", "Let it write the tests", "agent1q…\nclaim: Summarises any text in 3 bullet points\ncases: 2"],
-  ["Inspector", "Past results", "history agent1q…"],
-  ["Listing Doctor", "Rewrite a listing", "Title: Best AI helper\nDescription: Does everything instantly.\nPrice: 10 credits"],
-  ["Listing Doctor", "Saved versions", "versions agent1q…"],
-  ["Broker", "Hire for a job", "Launch my winter pop-up shop: a name, flyer text and an opening-week plan. Budget: 40 credits"],
-  ["Broker", "Answer a plan that needs approval", "approve p_1a2b3c4d"],
-];
-const ENDPOINTS = [
-  ["GET", "/healthz", "none", "Whether the server and its storage are up."],
-  ["GET", "/api/data", "data:read", "Agents, scorecards, receipts, the registry and your permissions."],
-  ["POST", "/api/ask", "agent:ask", "Send {\"tool\": \"inspector\" | \"doctor\" | \"broker\", \"text\": \"…\"} and wait for the reply."],
-  ["POST", "/api/executions", "agent:ask", "Start the same work and get its id at once. Send an optional \"key\": repeating it returns the first run instead of starting another."],
-  ["GET", "/api/executions/{id}", "data:read", "State, steps, result, receipt, scorecard and credit ledger of one run."],
-  ["POST", "/api/executions/{id}/approve", "agent:ask", "Hire the agents in a plan that is waiting. Use /reject to turn it down."],
-  ["POST", "/api/executions/{id}/cancel", "job:cancel", "Stop a run. Credits set aside are given back."],
-  ["GET", "/api/executions", "data:read", "The latest 100 executions you may see."],
-  ["GET", "/api/history", "data:read", "Up to 20 past evaluations per agent."],
-  ["GET", "/api/metrics", "metrics:read", "Counters, timings and model usage for this process."],
-  ["GET", "/api/audit", "audit:read", "The latest 200 audit events."],
-];
-export function developers() {
-  const d = store.data, origin = location.origin;
-  const body = el("div", "stack");
-  const rows = Object.entries(d.agents || {}).map(([name, address]) => ({ name, address }));
-  body.append(el("section", "card flush", el("div", "card-head", el("h2", {}, "Agent addresses"), el("p", "muted small", d.mode === "live" ? "Message these on ASI:One or from any uAgent that speaks the chat protocol." : "Demo mode runs the agents inside this server. These addresses are not reachable on ASI:One.")),
-    table({ label: "North Star agent addresses", pageSize: 0, empty: "This server did not report any agent address.", columns: [
-      { label: "Agent", cell: r => el("b", {}, r.name[0].toUpperCase() + r.name.slice(1).replace("doctor", "Listing Doctor")) }, { label: "Address", cell: r => el("code", {}, r.address) }, { label: "Copy", cell: r => copyButton("Copy", r.address) }], rows })));
-  body.append(el("section", "card flush", el("div", "card-head", el("h2", {}, "Message formats"), el("p", "muted small", "The agents take plain chat messages. These are the forms each one understands.")),
-    table({ label: "Message formats", pageSize: 0, columns: [{ label: "Agent", cell: f => f[0] }, { label: "Purpose", cell: f => f[1] }, { label: "Message", cell: f => el("pre", { style: "margin:0;white-space:pre-wrap;font:inherit" }, el("code", {}, f[2])) }, { label: "Copy", cell: f => copyButton("Copy", f[2]) }], rows: FORMATS })));
-  body.append(el("section", "card flush", el("div", "card-head", el("h2", {}, "HTTP API"), el("p", "muted small", d.user?.auth ? "Send your access key as an Authorization: Bearer header." : "This server is not asking for an access key.")),
-    table({ label: "HTTP endpoints", pageSize: 0, columns: [{ label: "Method", cell: e => badge(e[0], "plain") }, { label: "Path", cell: e => el("code", {}, e[1]) }, { label: "Needs", cell: e => (e[2] === "none" ? "nothing" : el("code", {}, e[2])) },
-      { label: "Returns", cell: e => el("span", "wrap", e[3]) }, { label: "You", cell: e => (e[2] === "none" || can(e[2]) ? badge("Allowed", "pass") : badge("Not allowed", "")) }], rows: ENDPOINTS })));
-  const curl = `curl -s ${origin}/api/ask \\\n  -H 'Content-Type: application/json' \\\n${d.user?.auth ? "  -H 'Authorization: Bearer YOUR_KEY' \\\n" : ""}  -d '{"tool": "broker", "text": "Name my bakery. Budget: 20 credits"}'`;
-  body.append(card("Try it from a terminal", el("pre", { style: "margin:0;white-space:pre-wrap;overflow-wrap:anywhere", tabIndex: 0 }, el("code", {}, curl)), el("div", "row", copyButton("Copy command", curl))));
-  return { title: "Developers", lede: "Addresses, message formats and the HTTP API this page itself uses.", crumbs: [], body };
 }
 
 // ---------------------------------------------------------------- Administration

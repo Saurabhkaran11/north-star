@@ -84,7 +84,7 @@ export function stackChart(rows, { label, names = STATES } = {}) {
       const bars = rows.map((r, i) => {
         let sum = 0; const x = L + slot * i + (slot - bw) / 2, top = shown.filter(([k]) => r[k]).at(-1)?.[0];
         const g = svg("g", {}, shown.filter(([k]) => r[k]).map(([k]) => { const y1 = y(sum), y2 = y(sum += r[k]), h = Math.max(1, y1 - y2 - (k === top ? 0 : 2)), q = k === top ? Math.min(4, h, bw / 2) : 0; return svg("path", { class: "fill-" + k, d: `M${x} ${y2 + h}V${y2 + (k === top ? 0 : 2) + q - (k === top ? 0 : 2)}q0 ${-q} ${q} ${-q}h${bw - 2 * q}q${q} 0 ${q} ${q}V${y2 + h}Z` }); }));
-        if (sum) hits.push({ x: L + slot * i, w: slot, y: y(sum), node: g, title: r.title || r.x, lines: names.filter(([k]) => r[k]).map(([k, n]) => [String(r[k]), n.toLowerCase(), k]) });
+        if (sum) hits.push({ x: L + slot * i, w: slot, y: y(sum), node: g, href: r.href, title: r.title || r.x, lines: names.filter(([k]) => r[k]).map(([k, n]) => [String(r[k]), n.toLowerCase(), k]) });
         return [g, i % skip ? null : text(L + slot * (i + .5), H - 6, r.x, { "text-anchor": "middle" })];
       });
       return { nodes: [nodes, bars], hits };

@@ -150,6 +150,8 @@ async def run_suite(live: bool, only: str | None = None) -> dict:
         if case["mode"] == "live" and not live:
             skipped.append(case["id"])
             continue
+        if case["mode"] == "offline" and live:
+            continue
         started = time.monotonic()
         try:
             failed = _check(case["expect"], await run_case(case, llm))

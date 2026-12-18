@@ -125,7 +125,7 @@ document.addEventListener("click", e => { if (!e.target.closest(".pop-anchor")) 
 function notices() {
   const d = store.data, out = [];
   if (!d) return out;
-  for (const x of store.cache["api/executions"]?.value?.executions || []) {
+  for (const x of store.cache["/api/executions"]?.value?.executions || []) {
     if (x.state === "failed") out.push({ at: x.updated_at, title: "An execution failed", text: x.error || "Open Executions for its steps.", href: /broker/.test(x.agent) ? "#/broker/job/" + x.id : "#/broker/executions" });
     if (x.state === "awaiting_approval") out.push({ at: x.updated_at, title: "A plan is waiting for approval", text: "The Broker paused before spending.", href: "#/broker/job/" + x.id });
   }

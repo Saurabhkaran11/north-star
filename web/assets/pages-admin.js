@@ -12,8 +12,8 @@ const pct = (n, d) => (d ? `${num(100 * n / d)}%` : "n/a");
 
 // ---------------------------------------------------------------- Analytics
 export function analytics({ rerender }) {
-  const d = store.data, ex = need("api/executions"), hist = need("api/history");
-  const metrics = can("metrics:read") ? need("api/metrics") : null;
+  const d = store.data, ex = need("/api/executions"), hist = need("/api/history");
+  const metrics = can("metrics:read") ? need("/api/metrics") : null;
   const body = el("div", "stack");
   body.append(demoBanner());
   const base = { title: "Analytics", lede: "Computed from the executions, evaluations and receipts this server has stored.", crumbs: [], actions: [segmented("Period", RANGES, ui.range, v => { ui.range = v; rerender(); })], body };
@@ -116,7 +116,7 @@ export function admin({ rerender }) {
   const body = el("div", "stack");
   if (!can("audit:read")) return { title: "Administration", crumbs: [], body: emptyState("Administrators only", "Your role does not include the audit log or access settings.") };
   body.append(demoBanner());
-  const audit = need("api/audit"), metrics = need("api/metrics");
+  const audit = need("/api/audit"), metrics = need("/api/metrics");
   const facts = el("dl", "kv");
   facts.append(el("dt", {}, "Signed in as"), el("dd", {}, d.user.id || "local user"), el("dt", {}, "Role"), el("dd", {}, d.user.role), el("dt", {}, "Access keys"), el("dd", {}, d.user.auth ? "Required for every request" : "Not required. Anyone who can reach this server is an administrator."), el("dt", {}, "Mode"), el("dd", {}, d.mode === "live" ? "Live agents" : "Demo data"));
   const perms = [...new Set(Object.values(d.roles || {}).flat())].sort();

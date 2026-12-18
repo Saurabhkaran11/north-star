@@ -15,6 +15,8 @@ Executions are the unit of work:
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import re
 import time
@@ -29,9 +31,9 @@ from .handlers import AGENT_NAMES
 from .repo import Repository, get_repository
 from .runtime import audit
 
-PAGE = config.REPO_ROOT / "web" / "index.html"
+PAGES = {"/": config.REPO_ROOT / "web" / "index.html", "/index.html": config.REPO_ROOT / "web" / "index.html", "/app": config.REPO_ROOT / "web" / "app.html"}
 ASSETS = config.REPO_ROOT / "web" / "assets"
-ASSET_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+ASSET_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 TOOLS = tuple(AGENT_NAMES)
 MAX_TEXT = 6000
 MAX_BODY = 4 * MAX_TEXT  # bytes; larger requests are refused, not truncated
@@ -265,11 +267,11 @@ class ApiHandler(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 (name fixed by http.server)
         path, repo = self.route(), self.repo()
         one = EXECUTION_PATH.fullmatch(path)
-        if path in ("/", "/index.html"):
-            self._send(200, "text/html; charset=utf-8", PAGE.read_bytes())
+        if path in PAGES:
+            self._file("text/html; charset=utf-8", PAGES[path].read_bytes())
         elif path.startswith("/assets/"):
             found = asset(path)
-            self._send(200, *found) if found else self._not_found()
+            self._file(*found) if found else self._not_found()
         elif path == "/healthz":
             healthy = repo.healthy()
             self._json(200 if healthy else 503, {"ok": healthy, "storage": "ok" if healthy else "unavailable", **self.health()})
@@ -297,6 +299,10 @@ class ApiHandler(BaseHTTPRequestHandler):
                 self._json(200, {"events": repo.audit_events(200)})
         else:
             self._not_found()
+
+    def do_HEAD(self):  # noqa: N802
+        """Link checkers and uptime monitors ask for headers only."""
+        self.do_GET()
 
     def do_POST(self):  # noqa: N802
         path = self.route()
@@ -374,6 +380,17 @@ class ApiHandler(BaseHTTPRequestHandler):
         self._json(202, execution_view(repo, repo.get_execution(execution_id), hide_owner=self.hide_owner))
 
     # --- responses ---
+    def _file(self, content_type: str, body: bytes) -> None:
+        """A page or asset. The browser keeps it and asks whether it changed, so a deploy shows
+        at once and an unchanged file costs one small answer. Data is never kept (see _send)."""
+        tag = f'"{hashlib.sha256(body).hexdigest()[:20]}"'
+        headers = {"ETag": tag, "Cache-Control": "public, max-age=604800" if content_type.startswith("font/") else "no-cache"}
+        if tag in self.headers.get("If-None-Match", ""):
+            return self._send(304, content_type, b"", headers)
+        if "gzip" in self.headers.get("Accept-Encoding", "") and not content_type.startswith("font/"):
+            body, headers = gzip.compress(body, 6, mtime=0), {**headers, "Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
+        self._send(200, content_type, body, headers)
+
     def _not_found(self) -> None:
         self._send(404, "text/plain; charset=utf-8", b"Not found")
 
@@ -389,13 +406,14 @@ class ApiHandler(BaseHTTPRequestHandler):
             "Content-Type": content_type, "Content-Length": str(len(body)), "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
             # Agent replies are untrusted text; the page only ever inserts them as text.
-            "Content-Security-Policy": "default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-            "font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+            "font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             **(headers or {}),
         }.items():
             self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def log_message(self, *args):
         pass

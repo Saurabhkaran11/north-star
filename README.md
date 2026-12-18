@@ -113,7 +113,7 @@ northstar/   core logic (no agent framework needed to test it)
   security.py    reliability.py    observability.py    cross-cutting rules
   repo.py        db.py             storage: JSON files or PostgreSQL behind one interface
 agents/      one runnable file per agent, plus the template
-web/         the web app page
+web/         the public page (index.html), the workspace (app.html) and their assets
 evals/       eval cases and runner for the quality grader
 tests/       offline tests
 scripts/     local end-to-end check, web app, key and data-migration tools
@@ -157,8 +157,9 @@ python scripts/webapp.py --demo    # self-contained: sample agents, offline grad
 python scripts/webapp.py           # uses the three agents running on ports 8101-8103
 ```
 
-Open http://127.0.0.1:8200. It is served on this machine only, and only this page may
-send requests to the agents.
+Open http://127.0.0.1:8200 for the public page and http://127.0.0.1:8200/app for the
+workspace. Both are served on this machine only, and only they may send requests to the
+agents. Links from before the split (`/#/overview`) are forwarded.
 
 In live mode the Inspector reaches other agents through Agentverse, so it can only test
 agents whose mailbox is connected (or that are hosted).

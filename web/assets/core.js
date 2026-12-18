@@ -5,7 +5,7 @@
 export const WEIGHTS = { answers: 30, speed: 15, quality: 40, consistency: 15 };
 export const PART_LABELS = { answers: "Answers at all", speed: "Speed", quality: "Quality", consistency: "Consistency" };
 export const PART_HELP = {
-  answers: "15 points for each test message answered within the time limit.",
+  answers: "The share of test messages answered within the time limit.",
   speed: "Full marks at a median reply of 5 seconds or less, none at 60.",
   quality: "A language model answers four yes-or-no questions about each reply.",
   consistency: "Repeat replies come back in the same format, at a similar length, meaning the same.",
@@ -91,7 +91,7 @@ export const api = {
   },
   async ask(tool, text) {
     let res;
-    try { res = await fetch("api/ask", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ tool, text }) }); }
+    try { res = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ tool, text }) }); }
     catch { return { ok: false, reply: "The server stopped responding before it answered. Nothing was saved; send it again.", seconds: 0 }; }
     try { return await res.json(); }
     catch { return { ok: false, reply: `The server answered ${res.status} with nothing readable. Send it again.`, seconds: 0 }; }
@@ -111,7 +111,7 @@ export const subscribe = fn => { store.listeners.add(fn); return () => store.lis
 const emit = () => store.listeners.forEach(fn => fn());
 export async function refresh() {
   try {
-    const res = await fetch("api/data", { cache: "no-store", headers: authHeaders() });
+    const res = await fetch("/api/data", { cache: "no-store", headers: authHeaders() });
     if (res.status === 401 || res.status === 403) { store.error = new ApiError(res.status, res.status === 401 ? "Sign in with an access key." : "Your key cannot view this."); store.data = null; emit(); return; }
     if (!res.ok) throw new ApiError(res.status, `The server answered ${res.status}.`);
     const text = await res.text();
@@ -179,7 +179,7 @@ export function watch(id, leaving = "") {
     for (;;) {
       if (!document.hidden || !store.views[id]) {
         try {
-          const value = await api.get("api/executions/" + encodeURIComponent(id));
+          const value = await api.get("/api/executions/" + encodeURIComponent(id));
           misses = 0; sawWork ||= !settled(value);
           if (settled(value)) { for (const c of Object.values(store.cache)) c.at = 0; await refresh(); delete following[id]; setView(id, value); if (sawWork) announce(value); return value; }
           setView(id, value);
@@ -208,7 +208,7 @@ export function restoreRuns() {
 export async function runTool(tool, text, input = {}, onstart = null) {
   const run = store.runs[tool] = { busy: true, started: Date.now(), input }, key = randomKey();
   emit();
-  const begin = () => api.post("api/executions", { tool, text, key });
+  const begin = () => api.post("/api/executions", { tool, text, key });
   let view;
   // If the answer was lost on the way, asking again with the same key cannot start it twice.
   try { view = await begin().catch(error => { if (error.status) throw error; return begin(); }); }
@@ -226,7 +226,7 @@ export async function runTool(tool, text, input = {}, onstart = null) {
 export async function act(id, action) {
   try {
     const before = store.views[id]?.value?.execution.state;
-    const value = await api.post(`api/executions/${encodeURIComponent(id)}/${action}`), now = value.execution.state;
+    const value = await api.post(`/api/executions/${encodeURIComponent(id)}/${action}`), now = value.execution.state;
     setView(id, value);
     if (LIVE.includes(now) || now === before) await watch(id, now === "awaiting_approval" ? now : ""); else { for (const c of Object.values(store.cache)) c.at = 0; await refresh(); announce(value); }
   } catch (error) { toast(error.message, "error"); if (error.status === 409) refetch(id); }
@@ -280,7 +280,7 @@ export function scoreLine(card) {
   const parts = el("span", { class: "parts", role: "img", "aria-label": Object.keys(WEIGHTS).map(k => `${PART_LABELS[k]} ${Math.round(card.parts[k])} of ${WEIGHTS[k]}`).join(", ") });
   for (const [key, weight] of Object.entries(WEIGHTS)) {
     const fill = el("i"); fill.style.width = (100 * card.parts[key] / weight) + "%";
-    const seg = el("span", "part", fill); seg.style.flex = weight;
+    const seg = el("span", "part" + (key === "quality" ? " judged" : ""), fill); seg.style.flex = weight;
     parts.append(seg);
   }
   return el("span", "scoreline " + band(card.total).key, el("b", {}, String(Math.round(card.total))), parts);
@@ -292,7 +292,7 @@ export function breakdown(card) {
     const fill = el("i"); fill.style.width = (100 * card.parts[key] / weight) + "%";
     const graded = key !== "quality" || card.graded !== false;
     box.append(el("div", "line",
-      el("b", {}, PART_LABELS[key]), el("span", { class: "bar", "aria-hidden": "true" }, fill),
+      el("b", {}, PART_LABELS[key]), el("span", { class: "bar" + (key === "quality" ? " judged" : ""), "aria-hidden": "true" }, fill),
       el("span", {}, graded ? `${num(card.parts[key], card.parts[key] % 1 ? 1 : 0)} of ${weight}` : "not graded"),
       el("p", "why", PART_HELP[key])));
   }
@@ -328,6 +328,15 @@ export function evidence(card) {
   for (const n of card.notes || []) box.append(el("p", "muted small", n));
   box.append(el("p", "muted small", "Quality is an automated opinion from a language model, not a guarantee. Replies themselves are not stored, so they cannot be shown side by side."));
   return box;
+}
+
+/** One agent: what its listing says, then what its latest test found. */
+export function agentCard(a, { href, extra } = {}) {
+  const c = a.card;
+  return el("article", "agent-card", el("header", {}, el("div", {}, el("h3", {}, el("a", { href }, a.name)), el("span", "muted small", a.creator ? `by ${a.creator}` : shortAddr(a.address))), a.price == null ? null : el("span", "price", a.price === 0 ? "Free" : plural(a.price, "credit"))),
+    el("p", "wrap", a.capability || c?.claim || "The listing does not say what it does."),
+    el("div", "stack", scoreLine(c), el("div", "spread", statusBadge(a), extra || null),
+      el("div", "facts", c ? [el("span", {}, `Answered ${c.replies} of ${c.runs}`), el("span", {}, c.median_latency_s == null ? "No reply time" : `Replies in ${c.median_latency_s < .1 ? "under 0.1" : c.median_latency_s.toFixed(1)}s`)] : el("span", {}, "No evidence yet"))));
 }
 
 /** A sortable, paged table. columns: { label, cell(row), sort?(row), num? } */

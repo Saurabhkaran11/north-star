@@ -5,6 +5,7 @@ import {
   badge, stateBadge, scoreLine, table, emptyState, errorState, skeleton, card, linkButton, field, validate,
   copyButton, renderReply, receipt, progress, modal, download,
 } from "./core.js";
+import { partsOf, timeline, last } from "./job.js";
 import { demoBanner, toolName } from "./pages-agents.js";
 import { drafts, tabs, bind, noAsk, samples, submitButton, failed } from "./pages-tools.js";
 
@@ -12,44 +13,6 @@ const ui = { exState: "all", exTool: "all" };
 const credits = n => plural(n, "credit");
 const jobLink = id => "#/broker/job/" + encodeURIComponent(id);
 
-// ---------------------------------------------------------------- recorded steps
-const EVENT_TEXT = {
-  received: () => "Request received", running: d => (d.resumed ? "The Broker received your answer" : "The agent started on it"),
-  planned: d => `Plan made: ${(d.hires || []).join(", ") || "no agent chosen"}${d.dropped ? `; ${d.dropped} not used` : ""}`,
-  awaiting_approval: () => "Waiting for your approval. Nothing hired yet", plan_approved: () => "Plan approved", plan_rejected: () => "Plan rejected", plan_unusable: d => d.reason,
-  agent_started: d => `${d.agent} was sent its part`,
-  agent_called: d => `${d.agent} ${d.replied ? "replied" : "did not reply"}${d.attempts > 1 ? ` after ${d.attempts} attempts` : ""}`,
-  agent_checked: d => (d.delivered ? `${d.agent} passed the check` : `${d.agent} was not paid: ${d.status}`),
-  agent_skipped: d => `${d.agent} was not called: ${d.reason}`,
-  alternative_selected: d => `${d.failed} failed, so ${d.alternative} was hired instead`,
-  merging: d => `Combining ${plural(d.parts, "result")} into one answer`,
-  scored: d => `Scored ${Math.round(d.total)} (${d.replies} of ${d.runs} replies)`,
-  succeeded: () => "Finished", rejected: () => "Closed without hiring", failed: d => `Failed${d.error ? ": " + d.error : ""}`, cancelled: d => `Cancelled${d.error ? ": " + d.error : ""}`, interrupted: () => "Interrupted before it finished",
-};
-const tone = ({ kind, data = {} }) => (["succeeded", "plan_approved"].includes(kind) || (kind === "agent_checked" && data.delivered) ? "ok"
-  : ["failed", "cancelled", "interrupted", "plan_rejected", "plan_unusable", "agent_skipped"].includes(kind) || (kind === "agent_checked" && !data.delivered) || (kind === "agent_called" && !data.replied) ? "bad" : "");
-function timeline(events) {
-  if (!events.length) return el("p", "muted small", "No steps recorded yet.");
-  return el("ol", "timeline", events.map(e => el("li", tone(e), el("span", "wrap", (EVENT_TEXT[e.kind] || (() => e.kind.replace(/_/g, " ")))(e.data || {})), el("time", { dateTime: e.at }, new Date(e.at).toLocaleTimeString()))));
-}
-const last = (events, kind) => events.filter(e => e.kind === kind).at(-1)?.data;
-
-/** The parts of the job and where each stands, worked out from the recorded steps. */
-function partsOf({ execution: x, events, job }) {
-  const planned = last(events, "planned")?.plan || (job?.hires || []).filter(h => !h.replaces);
-  const parts = planned.map(h => ({ ...h, state: x.state === "awaiting_approval" ? "Not hired yet" : "Waiting", tone: "" }));
-  const find = name => parts.find(p => p.name === name) || {};
-  for (const { kind, data: d = {} } of events) {
-    if (kind === "agent_started") Object.assign(find(d.agent), { state: "Working", tone: "live" });
-    else if (kind === "agent_called") Object.assign(find(d.agent), { state: d.replied ? "Checking its reply" : "No reply", attempts: d.attempts });
-    else if (kind === "agent_checked") Object.assign(find(d.agent), { state: d.delivered ? "Delivered" : "Not delivered", tone: d.delivered ? "ok" : "bad", why_not: d.delivered ? "" : d.status });
-    else if (kind === "agent_skipped") Object.assign(find(d.agent), { state: "Not called", tone: "bad", why_not: d.reason });
-    else if (kind === "alternative_selected") { const agent = agents().find(a => a.name === d.alternative); parts.push({ name: d.alternative, address: agent?.address, creator: agent?.creator, price: agent?.price, score: agent?.card?.total, depends_on: [], replaces: d.failed, state: "Waiting", tone: "" }); }
-  }
-  for (const h of job?.hires || []) Object.assign(find(h.name), { state: h.delivered ? "Delivered" : "Not delivered", tone: h.delivered ? "ok" : "bad", why_not: h.delivered ? "" : h.status, attempts: h.attempts });
-  if (["cancelled", "interrupted", "failed", "rejected"].includes(x.state)) for (const p of parts) if (!["ok", "bad"].includes(p.tone)) Object.assign(p, { state: ["Working", "Checking its reply"].includes(p.state) ? "Stopped" : "Not hired", tone: "" });
-  return parts;
-}
 const agentCell = h => (h.address ? el("a", { class: "title", href: "#/agents/" + h.address }, h.name) : el("b", {}, h.name));
 const scoreText = s => (s == null ? "not tested" : `${Math.round(s)}`);
 
@@ -144,7 +107,7 @@ function jobPage(id, rerender) {
 // ---------------------------------------------------------------- any other execution, in a dialog
 function executionDetail(id) {
   const box = el("div", "stack", skeleton());
-  load("api/executions/" + encodeURIComponent(id), 0).then(({ value, error }) => {
+  load("/api/executions/" + encodeURIComponent(id), 0).then(({ value, error }) => {
     if (error) return box.replaceChildren(errorState(error));
     const x = value.execution;
     box.replaceChildren(el("dl", "kv", el("dt", {}, "Tool"), el("dd", {}, toolName(x.agent)), el("dt", {}, "Status"), el("dd", {}, stateBadge(x.state)), el("dt", {}, "Started"), el("dd", {}, when(x.created_at)),
@@ -168,7 +131,7 @@ export function broker({ parts, rerender }) {
   const tab = parts[1] || "", d = drafts.broker, data = store.data, body = el("div", "stack");
   body.append(...[demoBanner(), tabs("broker", [["", "New job"], ["receipts", `Receipts${data.jobs.length ? " (" + data.jobs.length + ")" : ""}`], ["executions", "Executions"]], tab)].filter(Boolean));
   const base = { title: "Broker", lede: "Give it a need and a budget. It hires the best-scoring agents, checks their work, and returns one result with a receipt.", crumbs: [], body };
-  const ex = tab === "receipts" ? null : need("api/executions"), executions = ex?.value?.executions || [];
+  const ex = tab === "receipts" ? null : need("/api/executions"), executions = ex?.value?.executions || [];
 
   if (tab === "receipts") {
     body.append(data.jobs.length ? el("div", "jobs", [...data.jobs].reverse().map(j => receipt(j, "h2")))

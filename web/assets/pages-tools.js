@@ -65,7 +65,7 @@ export function inspector({ parts, query, rerender }) {
 
   if (tab === "method") { body.append(method()); return base; }
   if (tab === "history") {
-    const hist = need("api/history");
+    const hist = need("/api/history");
     const all = Object.values(hist?.value?.history || {}).flat().sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
     const search = el("input", { type: "search", value: ui.histQ, placeholder: "Agent name, claim or address" });
     const out = el("div");

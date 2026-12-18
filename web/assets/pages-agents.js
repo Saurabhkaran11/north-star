@@ -12,12 +12,12 @@ export const demoBanner = () => (store.data?.mode === "demo"
   ? el("p", { class: "banner", role: "note" }, "Demo data. These are sample agents graded by an offline stand-in, not real marketplace results.") : null);
 const rangePicker = rerender => segmented("Period", RANGES, ui.range, v => { ui.range = v; rerender(); });
 const duration = x => (new Date(x.updated_at) - new Date(x.created_at)) / 1000;
-const historyOf = address => need("api/history")?.value?.history?.[address] || [];
+const historyOf = address => need("/api/history")?.value?.history?.[address] || [];
 
 // ---------------------------------------------------------------- Overview
 export function overview({ rerender }) {
   const d = store.data, all = agents();
-  const ex = need("api/executions"), hist = need("api/history");
+  const ex = need("/api/executions"), hist = need("/api/history");
   const body = el("div", "stack");
   body.append(demoBanner());
   const runs = (ex?.value?.executions || []).filter(x => inRange(x.created_at, ui.range));
@@ -193,7 +193,7 @@ export function profile({ parts, rerender }) {
   const address = parts[1], a = agents().find(x => x.address === address);
   const crumbs = [{ label: "Agents", href: "#/agents" }];
   if (!a) return { title: "Agent not found", crumbs, body: emptyState("No agent with that address", "It may not have been tested yet. Check the address, or test it now.", linkButton("Test this address", "#/inspector?address=" + encodeURIComponent(address || ""), "primary")) };
-  const hist = need("api/history");
+  const hist = need("/api/history");
   const cards = historyOf(address);
   const jobs = store.data.jobs.filter(j => (j.hires || []).some(h => h.name === a.name));
   const body = el("div", "stack");

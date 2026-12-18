@@ -204,14 +204,38 @@ def _raw(server, path, user=None):
 
 
 def test_page_and_assets_are_served_and_nothing_else(secured):
-    status, body, headers = _raw(secured, "/")
-    assert status == 200 and b'src="assets/app.js"' in body and b"<script>" not in body  # no inline script: the policy forbids it
+    for page, script in (("/", b'src="/assets/landing.js"'), ("/app", b'src="/assets/app.js"')):
+        status, body, headers = _raw(secured, page)
+        assert status == 200 and script in body and b"<script>" not in body  # no inline script: the policy forbids it
     assert "script-src 'self'" in headers["Content-Security-Policy"] and "frame-ancestors 'none'" in headers["Content-Security-Policy"]
-    for name, kind in (("app.js", "text/javascript"), ("core.js", "text/javascript"), ("app.css", "text/css")):
+    for name, kind in (("app.js", "text/javascript"), ("core.js", "text/javascript"), ("app.css", "text/css"), ("fonts/geist.woff2", "font/woff2"), ("mark.svg", "image/svg+xml")):
         status, body, headers = _raw(secured, f"/assets/{name}")
         assert status == 200 and body and headers["Content-Type"].startswith(kind), name
     for path in ("/assets/", "/assets/missing.js", "/assets/../index.html", "/assets/..%2F..%2F.env", "/assets/%2e%2e/%2e%2e/scripts/webapp.py", "/.env"):
         assert _raw(secured, path)[0] == 404, path
+
+
+def test_files_are_revalidated_compressed_and_answer_head(secured):
+    import gzip
+
+    def ask(path, method="GET", **headers):
+        request = urllib.request.Request(secured.base + path, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return response.status, response.read(), response.headers
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(), e.headers
+
+    status, plain, headers = ask("/assets/core.js")
+    tag = headers["ETag"]
+    assert status == 200 and tag and "Content-Encoding" not in headers
+    assert ask("/assets/core.js", **{"If-None-Match": tag})[:2] == (304, b"")
+    status, packed, headers = ask("/assets/core.js", **{"Accept-Encoding": "gzip"})
+    assert headers["Content-Encoding"] == "gzip" and gzip.decompress(packed) == plain and len(packed) < len(plain) / 2
+    status, body, headers = ask("/", "HEAD")
+    assert status == 200 and body == b"" and int(headers["Content-Length"]) > 1000
+    assert ask("/api/data", "HEAD")[0] == 401  # asking for headers only does not skip the key
+    assert ask("/healthz")[2]["Cache-Control"] == "no-store"  # data is never kept
 
 
 def test_scripts_never_build_html_from_strings():

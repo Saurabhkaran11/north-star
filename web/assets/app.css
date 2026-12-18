@@ -3,6 +3,7 @@
    (4.5:1); borders of controls, focus rings and bars meet 3:1. A status is never colour
    alone: each has a glyph and a written label. */
 
+@font-face { font-family: "Geist"; src: url("/assets/fonts/geist.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 /* ---- tokens ---- */
 :root {
   color-scheme: light;
@@ -56,7 +57,7 @@
 html { background: var(--bg); }
 body {
   margin: 0; color: var(--text); background: var(--bg);
-  font-family: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+  font-family: "Geist", system-ui, sans-serif;
   font-size: var(--t-md); line-height: 1.5; font-variant-numeric: tabular-nums;
 }
 a { color: inherit; }

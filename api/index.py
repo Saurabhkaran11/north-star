@@ -178,14 +178,21 @@ async def run_tool(tool: str, text: str, owner: str) -> dict:
         reliability.unbind(token)
 
 
-def snapshot() -> dict:
+def visitor_id(headers, client_ip: str) -> str:
+    """Tells visitors apart for rate limits and receipts. It holds a network address, so it
+    stays on the server: nothing here may send it to a browser."""
+    return "web:" + (headers.get("X-Forwarded-For", "") or client_ip).split(",")[0].strip()[:60]
+
+
+def snapshot(visitor: str) -> dict:
     repo = services().repo
     registry = repo.load_registry()
     return {
         **STATE,
         "user": {"id": "visitor", "role": "operator", "auth": False},
         "scorecards": repo.latest_scorecards(),
-        "jobs": repo.load_jobs(owner=None),
+        # A receipt holds the visitor's own request and answer, so only they get it back.
+        "jobs": [{**job, "owner": ""} for job in repo.load_jobs(owner=visitor)],
         "names": {entry.address: entry.name for entry in registry},
         "registry": [entry.model_dump(exclude={"test_prompt"}) for entry in registry],
         "permissions": sorted(security.ROLES["operator"]),
@@ -224,7 +231,7 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 (name fixed by the Vercel P
             else:
                 self._send(404, "text/plain; charset=utf-8", b"Not found")
         elif path == "/api/data":
-            self._json(200, snapshot())
+            self._json(200, snapshot(visitor_id(self.headers, self.client_address[0])))
         elif path == "/api/history":
             repo = services().repo
             self._json(200, {"history": {a: repo.scorecard_history(a, 20) for a in repo.latest_scorecards()}})
@@ -259,7 +266,7 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 (name fixed by the Vercel P
             length = -1
         if length < 0 or length > MAX_BODY:
             return self._json(413, {"ok": False, "reply": f"Request too large; the limit is {MAX_TEXT:,} characters.", "seconds": 0.0})
-        visitor = "web:" + (self.headers.get("X-Forwarded-For", "") or self.client_address[0]).split(",")[0].strip()[:60]
+        visitor = visitor_id(self.headers, self.client_address[0])
         limiter = services().limiter
         if not limiter.allow(visitor):
             self.send_response(429)

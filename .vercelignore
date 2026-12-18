@@ -1,4 +1,6 @@
 # Never upload secrets or local state. This file replaces .gitignore for Vercel uploads.
+# Keep the root requirements.txt uploaded: builds Vercel starts from GitHub install from it,
+# and without it every route fails with "No module named 'pydantic'".
 .env
 .env.*
 !.env.example
@@ -17,6 +19,5 @@ migrations/
 scripts/
 agents/
 alembic.ini
-requirements.txt
 pytest.ini
 PR_DESCRIPTION.md

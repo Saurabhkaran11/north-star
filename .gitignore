@@ -12,3 +12,4 @@ data/*.json
 .claude/hillclimb/**/report.html
 .claude/hillclimb/**/trajectory/
 PR_DESCRIPTION.md
+.playwright-mcp/

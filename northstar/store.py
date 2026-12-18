@@ -1,61 +1,49 @@
-"""Small JSON files on disk: scorecards the Inspector wrote, and the Broker's agent registry."""
+"""The original storage functions, kept so existing callers work unchanged.
+
+They now go through `repo.get_repository()`: JSON files by default (with locking, see
+repo.JsonRepository), PostgreSQL when NORTHSTAR_DATABASE_URL is set. Passing `path` keeps
+the old behaviour of reading that one file directly.
+"""
 
 from __future__ import annotations
 
-import json
-import os
-import tempfile
 from pathlib import Path
 
-from pydantic import BaseModel
+from .repo import JsonRepository, RegistryEntry, Repository, get_repository
 
-from . import config
-
-
-class RegistryEntry(BaseModel):
-    name: str
-    address: str
-    creator: str
-    capability: str
-    price: int = 0
-    test_prompt: str = ""
+__all__ = ["RegistryEntry", "load_scorecards", "save_scorecard", "load_jobs", "save_job", "load_registry"]
 
 
-def _read(path: Path, default):
-    try:
-        return json.loads(path.read_text())
-    except FileNotFoundError:
-        return default
+class _SingleFile(JsonRepository):
+    """Old call style: an explicit file path instead of the data directory."""
+
+    def __init__(self, path: Path, collection: str):
+        super().__init__(path.parent)
+        self._file, self._collection = path, collection
+
+    def _path(self, name: str) -> Path:
+        return self._file if name == self._collection else super()._path(name)
 
 
-def _write(path: Path, data) -> None:
-    # Write to a temp file then rename, so a crash never leaves a half-written file.
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
-    with os.fdopen(fd, "w") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp, path)
+def _repo(path: Path | None, collection: str) -> Repository:
+    return _SingleFile(Path(path), collection) if path else get_repository()
 
 
 def load_scorecards(path: Path | None = None) -> dict[str, dict]:
-    return _read(path or config.SCORECARDS_PATH, {})
+    return _repo(path, "scorecards").latest_scorecards()
 
 
 def save_scorecard(card: dict, path: Path | None = None) -> None:
-    path = path or config.SCORECARDS_PATH
-    cards = load_scorecards(path)
-    cards[card["address"]] = card
-    _write(path, cards)
+    _repo(path, "scorecards").save_scorecard(card)
 
 
 def load_jobs(path: Path | None = None) -> list[dict]:
-    return _read(path or config.JOBS_PATH, [])
+    return _repo(path, "jobs").load_jobs()
 
 
 def save_job(job: dict, path: Path | None = None) -> None:
-    path = path or config.JOBS_PATH
-    _write(path, (load_jobs(path) + [job])[-50:])  # keep the 50 most recent
+    _repo(path, "jobs").save_job(job)
 
 
 def load_registry(path: Path | None = None) -> list[RegistryEntry]:
-    return [RegistryEntry(**e) for e in _read(path or config.REGISTRY_PATH, [])]
+    return _repo(path, "registry").load_registry()

@@ -13,3 +13,5 @@ data/*.json
 .claude/hillclimb/**/trajectory/
 PR_DESCRIPTION.md
 .playwright-mcp/
+.vercel
+.env*

@@ -194,6 +194,11 @@
   .view-title:focus { outline: none; }
   h2, .view-title { font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; margin: 0 0 .75rem; }
   h1.view-title { margin-top: 3.5rem; }
+  .signin { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding: 1rem 0; border-bottom: 1px solid var(--line); }
+  .signin label { font-weight: 600; }
+  .signin input { font: inherit; padding: .45rem .6rem; border: 1.5px solid var(--edge); border-radius: 6px; background: var(--surface); color: var(--text); min-width: 0; flex: 1 1 14rem; max-width: 24rem; }
+  .signin button { font: inherit; font-weight: 700; padding: .45rem .9rem; border: 0; border-radius: 6px; background: var(--primary); color: var(--on-primary); cursor: pointer; }
+  .signin span { color: var(--fail-text); }
   .intro { max-width: 36rem; margin: 0 0 1.5rem; color: var(--muted); }
 
   /* Filter */
@@ -706,15 +711,36 @@ function addSample(tool, label, fill) {
   box.hidden = false;
 }
 
+// ---- access key (only asked for when the server requires one) ----
+const KEY = "northstar-key";
+const authHeaders = () => { const k = sessionStorage.getItem(KEY); return k ? { Authorization: "Bearer " + k } : {}; };
+function askForKey(message) {
+  if ($("signin")) { $("signin-note").textContent = message; return; }
+  const form = el("form", "signin"); form.id = "signin";
+  const label = el("label", "", "Access key"); label.htmlFor = "signin-key";
+  const input = el("input"); input.id = "signin-key"; input.type = "password"; input.autocomplete = "off"; input.required = true;
+  const button = el("button", "", "Sign in"); button.type = "submit";
+  const note = el("span", "", message); note.id = "signin-note"; note.setAttribute("role", "status");
+  form.append(label, input, button, note);
+  form.addEventListener("submit", e => { e.preventDefault(); sessionStorage.setItem(KEY, input.value.trim()); form.remove(); refresh(); });
+  document.querySelector(".top").after(form);
+  input.focus();
+}
+
 async function refresh() {
   try {
-    const res = await fetch("api/data", { cache: "no-store" });
+    const res = await fetch("api/data", { cache: "no-store", headers: authHeaders() });
+    if (res.status === 401 || res.status === 403) {
+      $("mode").textContent = "Sign in to continue";
+      askForKey(res.status === 401 ? (sessionStorage.getItem(KEY) ? "That key was not accepted." : "This North Star needs an access key.") : "Your key cannot view this.");
+      return data;
+    }
     if (!res.ok) throw new Error(res.status);
     const text = await res.text();
     const first = data === null;
     if (text !== lastJson) { lastJson = text; data = JSON.parse(text); render(); }
     if (first) renderOnce();
-    $("mode").textContent = data.mode === "demo" ? "Demo: sample agents, offline grader" : "Live";
+    $("mode").textContent = (data.mode === "demo" ? "Demo: sample agents, offline grader" : "Live") + (data.user && data.user.auth ? `, signed in as ${data.user.id} (${data.user.role})` : "");
   } catch (e) {
     $("mode").textContent = "Not connected. Start it again: python scripts/webapp.py";
   }
@@ -793,7 +819,7 @@ document.querySelectorAll(".bench form").forEach(form => form.addEventListener("
   const timer = setInterval(() => { button.textContent = `${button.dataset.busy}… ${Math.round((Date.now() - started) / 1000)}s`; }, 500);
   let answer;
   try {
-    const res = await fetch("api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tool, text: messageFor(tool, form) }) });
+    const res = await fetch("api/ask", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ tool, text: messageFor(tool, form) }) });
     answer = await res.json();
   } catch (err) {
     answer = { ok: false, reply: "The web app stopped responding. Start it again with python scripts/webapp.py, then resend." };

@@ -131,13 +131,13 @@ code { font: inherit; background: var(--sunken); padding: 0 .3rem; border-radius
 
 /* ---- buttons ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); font: inherit; font-weight: 700; line-height: 1.2; padding: .55rem var(--s4); border-radius: var(--r2); border: 1.5px solid var(--edge); background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none; min-height: 2.5rem; }
-.btn:hover { border-color: var(--text); }
+.btn:hover:not([disabled]) { border-color: var(--text); }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-.btn.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn.primary:hover:not([disabled]) { background: var(--primary-hover); border-color: var(--primary-hover); }
 .btn.quiet { border-color: transparent; background: none; }
 .btn.quiet:hover { background: var(--sunken); }
 .btn.sm { min-height: 2rem; padding: .3rem var(--s3); font-size: var(--t-sm); }
-.btn[disabled], .btn[aria-disabled="true"] { background: var(--neutral-bg); border-color: var(--neutral-bg); color: var(--neutral-text); cursor: not-allowed; }
+.btn[disabled], .btn.primary[disabled], .btn[aria-disabled="true"] { background: var(--neutral-bg); border-color: var(--neutral-bg); color: var(--neutral-text); cursor: not-allowed; }
 .btn.busy { cursor: progress; }
 .link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--pass-text); text-decoration: underline; cursor: pointer; }
 :root .link { color: var(--primary); }
@@ -350,6 +350,9 @@ dialog.palette input:focus-visible { outline: none; border-bottom-color: var(--f
 .node { border: 1.5px solid var(--edge); border-radius: var(--r2); padding: var(--s3); background: var(--surface); display: grid; gap: var(--s1); position: relative; }
 .node.ok { border-color: var(--pass); } .node.bad { border-color: var(--fail-text); border-style: dashed; }
 .node b { overflow-wrap: anywhere; }
+.node.live { border-color: var(--accent); }
+.card.attention { border-color: var(--accent); border-width: 1.5px; }
+.pad { padding: var(--s4) var(--s5); }
 .graph .lane { display: grid; gap: var(--s3); position: relative; }
 .graph .lane::before, .graph .lane::after { content: ""; position: absolute; top: 50%; width: var(--s5); border-top: 2px dotted var(--edge); }
 .graph .lane::before { left: calc(-1 * var(--s5)); } .graph .lane::after { right: calc(-1 * var(--s5)); }

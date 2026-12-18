@@ -71,7 +71,7 @@ async def process(
         metrics.inc("requests_total", agent=name)
         if adopted:
             execution_id = req.execution_id
-            services.executions.event(execution_id, "running")
+            services.executions.event(execution_id, "running", **({"resumed": True} if req.resumed else {}))
         else:
             execution_id = services.executions.start(req, kind="chat", summary=text, text=text)
         audit(services.repo, "request.accepted", target=name, execution_id=execution_id)

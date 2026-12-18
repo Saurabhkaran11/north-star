@@ -1,7 +1,8 @@
 // The shell: navigation, routing, search, notifications, account menu, sign-in, polling.
-import { $, el, icon, store, subscribe, refresh, api, can, agents, when, ago, badge, toast, field, validate, skeleton, errorState } from "./core.js";
+import { $, el, icon, store, subscribe, refresh, restoreRuns, api, can, agents, when, ago, badge, toast, field, validate, skeleton, errorState } from "./core.js";
 import { overview, marketplace, agentList, profile, compare } from "./pages-agents.js";
-import { inspector, doctor, broker } from "./pages-tools.js";
+import { inspector, doctor } from "./pages-tools.js";
+import { broker } from "./pages-broker.js";
 import { analytics, developers, admin } from "./pages-admin.js";
 
 const PAGES = [
@@ -30,8 +31,8 @@ function route() {
 function drawNav() {
   const { key } = route(), current = HIDDEN[key]?.parent || key;
   const counts = { agents: agents().length || null, marketplace: agents().filter(a => a.listed).length || null };
-  $("nav").replaceChildren(...visible().map(p => el("li", {}, el("a", { href: "#/" + p.key, "aria-current": p.key === current ? "page" : null, "aria-label": p.label, title: shell.classList.contains("collapsed") ? p.label : null },
-    icon(p.d), el("span", "label", p.label), counts[p.key] ? el("span", { class: "count", "aria-hidden": "true" }, String(counts[p.key])) : null))));
+  $("nav").replaceChildren(...visible().map(p => el("li", {}, el("a", { href: "#/" + p.key, "aria-current": p.key === current ? "page" : null, "aria-label": shell.classList.contains("collapsed") ? p.label : null, title: shell.classList.contains("collapsed") ? p.label : null },
+    icon(p.d), el("span", "label", p.label), counts[p.key] ? el("span", { class: "count" }, String(counts[p.key])) : null))));
 }
 function setNavOpen(open) {
   shell.classList.toggle("nav-open", open);
@@ -125,14 +126,14 @@ function notices() {
   const d = store.data, out = [];
   if (!d) return out;
   for (const x of store.cache["api/executions"]?.value?.executions || []) {
-    if (x.state === "failed") out.push({ at: x.updated_at, title: "An execution failed", text: x.error || "Open Executions for its steps.", href: "#/broker/executions" });
-    if (x.state === "awaiting_approval") out.push({ at: x.updated_at, title: "A plan is waiting for approval", text: "The Broker paused before spending.", href: "#/broker/executions" });
+    if (x.state === "failed") out.push({ at: x.updated_at, title: "An execution failed", text: x.error || "Open Executions for its steps.", href: /broker/.test(x.agent) ? "#/broker/job/" + x.id : "#/broker/executions" });
+    if (x.state === "awaiting_approval") out.push({ at: x.updated_at, title: "A plan is waiting for approval", text: "The Broker paused before spending.", href: "#/broker/job/" + x.id });
   }
   for (const a of agents()) {
     if (a.card?.flags?.length) out.push({ at: a.card.created_at, title: `${a.name} was flagged`, text: a.card.flags[0], href: "#/agents/" + a.address });
     else if (a.card && a.card.total < 40) out.push({ at: a.card.created_at, title: `${a.name} did not deliver`, text: `Scored ${Math.round(a.card.total)} in its latest test.`, href: "#/agents/" + a.address });
   }
-  for (const j of d.jobs) { const bad = (j.hires || []).filter(h => !h.delivered); if (bad.length) out.push({ at: j.created_at, title: `${bad.length} hired agent${bad.length > 1 ? "s" : ""} failed a job`, text: j.need.slice(0, 70), href: "#/broker/receipts" }); }
+  for (const j of d.jobs) { const bad = (j.hires || []).filter(h => !h.delivered); if (bad.length) out.push({ at: j.created_at, title: `${bad.length} hired agent${bad.length > 1 ? "s" : ""} failed a job`, text: j.need.slice(0, 70), href: j.execution_id ? "#/broker/job/" + j.execution_id : "#/broker/receipts" }); }
   return out.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 12);
 }
 const seenAt = () => Number(localStorage.getItem("northstar-seen") || 0);
@@ -173,7 +174,7 @@ function searchIndex() {
   out.push({ label: "Test an agent", kind: "Action", href: "#/inspector" }, { label: "Rewrite a listing", kind: "Action", href: "#/doctor" }, { label: "Hire agents for a job", kind: "Action", href: "#/broker" },
     { label: "Evaluation history", kind: "Page", href: "#/inspector/history" }, { label: "Scoring method", kind: "Page", href: "#/inspector/method" }, { label: "Receipts", kind: "Page", href: "#/broker/receipts" }, { label: "Executions", kind: "Page", href: "#/broker/executions" });
   for (const a of agents()) out.push({ label: a.name, kind: a.card ? `Agent, scored ${Math.round(a.card.total)}` : "Agent, not tested", href: "#/agents/" + a.address, extra: `${a.address} ${a.creator || ""} ${a.capability || a.card?.claim || ""}` });
-  for (const j of store.data?.jobs || []) out.push({ label: j.need.slice(0, 80), kind: `Job, ${when(j.created_at)}`, href: "#/broker/receipts", extra: (j.hires || []).map(h => h.name).join(" ") });
+  for (const j of store.data?.jobs || []) out.push({ label: j.need.slice(0, 80), kind: `Job, ${when(j.created_at)}`, href: j.execution_id ? "#/broker/job/" + j.execution_id : "#/broker/receipts", extra: (j.hires || []).map(h => h.name).join(" ") });
   return out;
 }
 function openSearch() {
@@ -216,6 +217,6 @@ document.querySelector(".skip").addEventListener("click", e => { e.preventDefaul
 subscribe(render);
 addEventListener("hashchange", render);
 render();
-refresh();
+refresh().then(restoreRuns);
 setInterval(() => { if (!document.hidden) refresh(); }, 8000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

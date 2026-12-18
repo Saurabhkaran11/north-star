@@ -138,7 +138,7 @@ Python with a hand-written server, so a bundler would have added infrastructure 
 - `GET /assets/*` serves files from `web/assets` by exact name match against the directory.
 - `/api/data` also returns `registry`, the caller's `permissions`, and (admins only) `roles`.
 - `GET /api/history` (needs `data:read`): up to 20 past scorecards per agent.
-- `GET /api/execution?id=` (owner or admin, otherwise 404): steps and credit ledger.
+- `GET /api/executions/<id>` (or the older `/api/execution?id=`; owner or admin, otherwise 404): steps and credit ledger.
 - The hosted handler got the same routes, as the `operator` role.
 
 ## New functionality

@@ -5,6 +5,26 @@ Taken on 2026-12-18 at commit `644ece8` (main), before the product development p
 Each finding says how it is known. **Ran** means the behaviour was demonstrated by running the
 product. **Read** means it follows from the code and was not separately demonstrated.
 
+## Progress
+
+Steps 0 to 3 of the plan are done. The findings below are left as they were first written.
+
+| Finding | Now | Shown by |
+|---|---|---|
+| G1 | A fast test beside a 12 s one took 11.5 s; it now takes under 0.1 s | Measured on the local demo, tests |
+| G2 | A reloaded page finds its run and its result | Chrome, tests |
+| G3 | Cancel took 11.1 s and did nothing; it now stops the work in about 0.1 s (0.9 s as seen on the page) | Measured, Chrome, tests |
+| G4 | The page and `POST /api/executions` with a key start one run. `/api/ask`, which has no key, still runs twice | Tests |
+| G5 | Work continues and is stored however long it takes; `/api/ask` stops waiting at 150 s and gives the id | Read |
+| G6 | A held plan is `awaiting_approval`, and its answer continues the same execution | Tests |
+| G7, G8 | Results are joined by id; the reason for each hire is stored and shown | Tests |
+| V4 | One HTTP layer and one set of tool handlers serve both servers | Read |
+
+An axe scan (WCAG 2.2 AA rules) of the new job form, a waiting job, a finished job and the Developers
+page, on desktop and phone widths in light and dark, finds no violations. No screen reader was used.
+
+Left over: the gateway still has the old blocking `/ask` route. The web app no longer uses it.
+
 ## Summary
 
 The three agents, the scoring, the budget rules and the pages work. The weak part is what sits
@@ -120,7 +140,7 @@ The five findings that matter most:
 
 ## 10. Plan, in priority order
 
-The app must run, with all tests passing, after every step.
+The app must run, with all tests passing, after every step. Steps 0 to 3 are done.
 
 | Step | Work | Closes | Needs a decision |
 |---|---|---|---|

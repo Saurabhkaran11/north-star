@@ -328,9 +328,12 @@ def alternatives(failed: Hire, registry: list[RegistryEntry], scorecards: dict[s
     return [e for match, _, e in sorted(scored, key=lambda t: (-t[0], -t[1], t[2].price)) if match >= MATCH_THRESHOLD]
 
 
+ASK_FIRST = re.compile(r"\s*\b(?:ask (?:me )?first|approval\s*:\s*yes|confirm (?:with me )?first)\b[.!]?", re.I)
+
+
 def approval_needed(mode: str, text: str, total_price: int) -> bool:
     """`mode` is "off", "always" or "over:<credits>". A buyer can always ask for it."""
-    if re.search(r"\bask (?:me )?first\b|\bapproval\s*:\s*yes\b|\bconfirm (?:with me )?first\b", text, re.I):
+    if ASK_FIRST.search(text):
         return True
     if mode == "always":
         return True
@@ -440,7 +443,7 @@ async def run_broker(
                               owner=owner, repo=repo, retries=retries, retry_policy=retry_policy, breakers=breakers, sleep=sleep,
                               execution_id=execution_id, correlation_id=correlation_id, emit=emit)
 
-    need, budget = parse_need(text)
+    need, budget = parse_need(ASK_FIRST.sub("", text))  # "ask me first" is an instruction, not part of the job
     if len(need.split()) < 3:
         return HELP
     problem = budget_problem(budget)

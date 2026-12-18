@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel, Field
 
 from . import prompts
-from .inspector import CallAgent
+from .inspector import CallAgent, judge_reply
 from .llm import LLM, LLMError
 from .scoring import Probe
 from .store import RegistryEntry
@@ -50,6 +50,14 @@ class Hire:
     step: PlanStep
     score: float | None
     probe: Probe | None = None
+    # Set after the reply is checked: None means the check itself could not run.
+    usable: bool | None = None
+    check_note: str = ""
+
+    @property
+    def delivered(self) -> bool:
+        """The agent replied and the reply was not judged unusable."""
+        return bool(self.probe and self.probe.replied) and self.usable is not False
 
 
 def parse_need(text: str) -> tuple[str, int]:
@@ -105,13 +113,17 @@ def receipt(hires: list[Hire], dropped: list[str], budget: int, unmet: str) -> s
     lines = ["**Receipt**", "", "| Agent | Creator | Price | Test score | Result |", "|---|---|---|---|---|"]
     for h in hires:
         score = f"{h.score:.0f}/100" if h.score is not None else "not tested"
-        if h.probe and h.probe.replied:
+        if h.probe and h.probe.replied and h.usable is False:
+            status = f"failed check: {h.check_note}"
+        elif h.probe and h.probe.replied:
             status = f"answered in {h.probe.latency_s:.1f}s"
+            if h.usable is None:
+                status += " (not checked)"
         else:
             status = f"no answer ({h.probe.error if h.probe and h.probe.error else 'unknown'})"
         lines.append(f"| {h.entry.name} | {h.entry.creator} | {h.entry.price} | {score} | {status} |")
-    used = sum(h.entry.price for h in hires if h.probe and h.probe.replied)
-    lines += ["", f"Credits for agents that answered: {used} of {budget} budget."]
+    used = sum(h.entry.price for h in hires if h.delivered)
+    lines += ["", f"Credits for agents that delivered: {used} of {budget} budget."]
     lines.append("Credits are paid on the marketplace; this receipt records what was used and who made it.")
     if dropped:
         lines += ["", "Not used:"] + [f"- {d}" for d in dropped]
@@ -131,6 +143,24 @@ def _registry_for_prompt(registry: list[RegistryEntry], scorecards: dict[str, di
         for e in registry
     ]
     return json.dumps(rows, indent=2)
+
+
+async def _check_replies(llm: LLM, hires: list[Hire]) -> None:
+    """Grade each reply with the Inspector's quality check, so an error message is not paid for."""
+
+    async def check(hire: Hire) -> None:
+        if not (hire.probe and hire.probe.replied):
+            return
+        try:
+            result, _ = await judge_reply(
+                llm, claim=hire.entry.capability, test_prompt=hire.step.sub_prompt, reply=hire.probe.text
+            )
+        except LLMError:
+            return  # leave usable=None: the receipt says "not checked" rather than guessing
+        hire.usable = result.parsed.usable
+        hire.check_note = result.parsed.reason
+
+    await asyncio.gather(*(check(h) for h in hires))
 
 
 async def run_broker(
@@ -168,9 +198,10 @@ async def run_broker(
     for hire, probe in zip(hires, probes):
         hire.probe = probe
 
-    answered = [h for h in hires if h.probe and h.probe.replied]
+    await _check_replies(llm, hires)
+    answered = [h for h in hires if h.delivered]
     if not answered:
-        return "None of the hired agents answered, so there is no result.\n\n" + receipt(hires, dropped, budget, plan.unmet)
+        return "None of the hired agents returned a usable answer, so there is no result.\n\n" + receipt(hires, dropped, budget, plan.unmet)
 
     outputs = "\n\n".join(
         f'<output agent="{h.entry.name}" part="{h.step.why}">\n{h.probe.text}\n</output>' for h in answered

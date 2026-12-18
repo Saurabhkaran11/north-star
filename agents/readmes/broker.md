@@ -9,7 +9,8 @@ Keywords: agent broker, hire agents, agent orchestration, task delegation, agent
 - Hires up to three agents per job, each for a distinct part.
 - Prefers agents with higher North Star Inspector scores.
 - Never exceeds your budget; drops the weakest agent first.
-- Receipt lists agent, creator, price, test score and whether it answered.
+- Checks every hired agent's reply; an error or off-task reply is marked failed and its credits are not counted.
+- Receipt lists agent, creator, price, test score and whether it delivered.
 - Says plainly which parts of the job no agent could cover.
 
 ## Usage instructions
@@ -28,7 +29,7 @@ Receipt
 | Agent | Creator | Price | Test score | Result |
 | Shop Namer | Lena | 10 | 91/100 | answered in 3.2s |
 | Flyer Writer | Omar | 20 | 78/100 | answered in 8.0s |
-Credits for agents that answered: 30 of 40 budget.
+Credits for agents that delivered: 30 of 40 budget.
 Not covered by any agent: opening-week plan
 ```
 

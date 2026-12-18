@@ -133,13 +133,13 @@ def test_enforce_drops_unknown_duplicate_and_over_budget():
 
 async def test_broker_end_to_end_names_every_creator():
     plan = {"steps": [step("Namer").model_dump(), step("Flyer").model_dump()], "unmet": "opening-week plan"}
-    llm = FakeLLM({"BrokerPlan": lambda s, u: plan})
+    llm = FakeLLM({"BrokerPlan": lambda s, u: plan, "JudgeVerdict": lambda s, u: GOOD.model_dump()})
     call = stub_call({ADDR_A: [Probe(True, 1.2, "Frost & Found")], ADDR_B: [Probe(False, error="no reply within 60s")]})
     out = await run_broker(call, llm, REGISTRY, CARDS, "Launch my winter pop-up shop. Budget: 40 credits")
     assert "Frost & Found" in out
     assert "| Namer | Lena | 10 | 90/100 | answered in 1.2s |" in out
     assert "| Flyer | Omar | 20 | 40/100 | no answer (no reply within 60s) |" in out
-    assert "Credits for agents that answered: 10 of 40" in out
+    assert "Credits for agents that delivered: 10 of 40" in out
     assert "Not covered by any agent: opening-week plan" in out
 
 
@@ -149,3 +149,38 @@ async def test_broker_planner_down_hires_nobody():
 
     out = await run_broker(stub_call({}), FakeLLM({"BrokerPlan": boom}), REGISTRY, CARDS, "Launch my winter shop")
     assert "Nothing was hired" in out
+
+
+BAD = JudgeVerdict(addresses_prompt=False, matches_claim=False, substantive=False, free_of_errors=False, reason="Error message, no flyer.")
+
+
+def _judge_by_reply(system, user):
+    return (BAD if "Rate limit" in user else GOOD).model_dump()
+
+
+async def test_broker_does_not_count_an_error_reply_as_delivered():
+    plan = {"steps": [step("Namer").model_dump(), step("Flyer").model_dump()], "unmet": ""}
+    llm = FakeLLM({"BrokerPlan": lambda s, u: plan, "JudgeVerdict": _judge_by_reply})
+    call = stub_call({ADDR_A: [Probe(True, 1.0, "Frost & Found")], ADDR_B: [Probe(True, 0.5, "Rate limit exceeded.")]})
+    out = await run_broker(call, llm, REGISTRY, CARDS, "Launch my winter pop-up shop. Budget: 40 credits")
+    assert "| Flyer | Omar | 20 | 40/100 | failed check: Error message, no flyer. |" in out
+    assert "Credits for agents that delivered: 10 of 40" in out
+    assert "Rate limit exceeded" not in out.split("---")[0]  # kept out of the merged answer
+
+
+async def test_broker_all_replies_unusable_returns_no_result():
+    plan = {"steps": [step("Flyer").model_dump()], "unmet": ""}
+    llm = FakeLLM({"BrokerPlan": lambda s, u: plan, "JudgeVerdict": lambda s, u: BAD.model_dump()})
+    out = await run_broker(stub_call({ADDR_B: [Probe(True, 0.5, "Rate limit exceeded.")]}), llm, REGISTRY, CARDS, "Write flyer text for my shop")
+    assert "no result" in out and "MergedAnswer" not in llm.calls
+    assert "Credits for agents that delivered: 0 of" in out
+
+
+async def test_broker_check_unavailable_is_labelled_not_guessed():
+    def boom(system, user):
+        raise LLMError("api", "down")
+
+    plan = {"steps": [step("Namer").model_dump()], "unmet": ""}
+    llm = FakeLLM({"BrokerPlan": lambda s, u: plan, "JudgeVerdict": boom})
+    out = await run_broker(stub_call({ADDR_A: [Probe(True, 1.0, "Frost & Found")]}), llm, REGISTRY, CARDS, "Name my winter shop")
+    assert "answered in 1.0s (not checked)" in out and "Frost & Found" in out

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from northstar import config, store
 from northstar.chat import make_chat_agent
 from northstar.inspector import HELP, inspect, parse_request
@@ -34,6 +36,9 @@ def build(seed: str | None = None, mailbox: bool | None = None, llm: LLM | None 
         port=PORT,
         handler=handle,
         description=DESCRIPTION,
+        readme_path=str(config.REPO_ROOT / "agents" / "readmes" / "inspector.md"),
+        handle=os.environ.get("NORTHSTAR_INSPECTOR_HANDLE", "northstar-inspector"),
+        avatar_url=os.environ.get("NORTHSTAR_AVATAR_URL"),
         mailbox=mailbox,
         timeout_s=timeout_s or config.PROBE_TIMEOUT_S,
     )

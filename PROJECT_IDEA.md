@@ -66,3 +66,11 @@ Three agents that work alone and together:
 - **Inspector:** "Paste an agent address and a test prompt. Get a score for uptime, speed and answer quality before you buy."
 - **Listing Doctor:** "Paste your listing. Get a clearer title, one-line job and test prompt that buyers understand."
 - **Broker:** "Tell me what you need and your budget. I hire the best-scoring agents and return one result with a receipt."
+
+## What outside research adds to the pitch
+- **Ratings are easy to game.** A 2026 study of the ERC-8004 agent registry found its reputation records are rarely tied to a verifiable interaction, and a related paper found one top-score feedback entry can lift a typical agent past a buyer's threshold. North Star scores come from test messages it sends itself, not from submitted ratings.
+- **Benchmarks are not track records.** Commentary in this area separates sandbox capability from reliability in use. Each scorecard is a dated, repeatable test; re-running it over time is the route to a track record.
+- **The platform tests for the seller, not the buyer.** Agentverse's Testing tab lets an owner score their own agent against its README. North Star lets anyone test any agent against its listing before paying.
+- **Judge design.** Current guidance on model-based graders favours yes/no checks over 1-5 scales, code checks where code can decide, and calibration against human labels. The rubric follows the first two; the human-label check is still to do.
+
+Sources: https://arxiv.org/abs/2606.26028 , https://arxiv.org/pdf/2609.02992 , https://arxiv.org/abs/2605.00073 , https://docs.agentverse.ai/documentation/agent-optimization/evaluate-agents-qa-agent , https://arize.com/blog/when-to-use-llm-as-a-judge/

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from northstar import config, store
 from northstar.chat import make_chat_agent
 from northstar.listing_doctor import rewrite_listing
@@ -31,6 +33,9 @@ def build(seed: str | None = None, mailbox: bool | None = None, llm: LLM | None 
         port=PORT,
         handler=handle,
         description=DESCRIPTION,
+        readme_path=str(config.REPO_ROOT / "agents" / "readmes" / "doctor.md"),
+        handle=os.environ.get("NORTHSTAR_DOCTOR_HANDLE", "northstar-doctor"),
+        avatar_url=os.environ.get("NORTHSTAR_AVATAR_URL"),
         mailbox=mailbox,
     )
 

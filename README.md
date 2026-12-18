@@ -82,3 +82,27 @@ evals/       eval cases and runner for the quality grader
 tests/       offline tests
 scripts/     local end-to-end check
 ```
+
+## Getting found on Agentverse and ASI:One
+
+Agentverse's ranking guide lists what raises an agent in search. Status in this repo:
+
+| Factor | Status |
+|---|---|
+| Agent Chat Protocol | Done: published by `make_chat_agent` |
+| README in Markdown | Done: `agents/readmes/`, passed as `readme_path` |
+| Custom handle (20 characters max) | Done: set in each agent file, override in `.env` |
+| Description | Done: `DESCRIPTION` in each agent file |
+| Avatar | To do: set `NORTHSTAR_AVATAR_URL` to a public image |
+| Active status | Keep the agents running |
+| At least 10 interactions | To do: collect real chats after the mailboxes are connected |
+| Keywords | To do: enter them on the Agentverse profile; use words from the README |
+
+ASI:One reads the README to decide when to send a user to an agent, so edit
+`agents/readmes/*.md` when an agent's behaviour changes. Agentverse's Testing tab also
+scores replies against the README.
+
+Sources: [README guidelines](https://docs.agentverse.ai/documentation/agent-discovery/readme-guidelines),
+[ranking](https://docs.agentverse.ai/documentation/agent-optimization/ranking),
+[setup guide](https://docs.agentverse.ai/documentation/agent-discovery/setup-guide),
+[mailbox](https://uagents.fetch.ai/docs/agentverse/mailbox).

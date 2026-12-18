@@ -75,6 +75,8 @@ def make_chat_agent(
     handler: Handler,
     description: str = "",
     readme_path: str | None = None,
+    handle: str | None = None,
+    avatar_url: str | None = None,
     mailbox: bool | None = None,
     timeout_s: float = config.PROBE_TIMEOUT_S,
 ) -> Agent:
@@ -84,7 +86,11 @@ def make_chat_agent(
         port=port,
         mailbox=config.USE_MAILBOX if mailbox is None else mailbox,
         description=description or None,
+        # Agentverse ranks agents on README, handle and avatar, and ASI:One reads the README
+        # to decide when to route a user to this agent.
         readme_path=readme_path,
+        handle=handle,
+        avatar_url=avatar_url,
         publish_agent_details=True,
         # Required: while one handler waits on another agent, that agent's reply must get in.
         handle_messages_concurrently=True,

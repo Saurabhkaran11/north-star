@@ -26,6 +26,7 @@ const ENDPOINTS = [
   ["GET", "/api/history", "data:read", "Up to 20 past evaluations for each agent."],
   ["GET", "/api/metrics", "metrics:read", "Counters, timings and model usage of this process."],
   ["GET", "/api/audit", "audit:read", "The newest 200 audit events."],
+  ["GET", "/api/admin", "audit:read", "The newest credit ledger entries, requests that could not be finished, and the settings in use."],
   ["GET", "/healthz", "", "Whether the server and its storage are up."],
 ];
 const ERRORS = [

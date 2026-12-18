@@ -28,7 +28,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import config, observability, reliability, security
 from .broker import APPROVAL_TTL_S
 from .handlers import AGENT_NAMES
-from .repo import Repository, get_repository
+from .repo import JsonRepository, Repository, get_repository
 from .runtime import audit
 
 PAGES = {"/": config.REPO_ROOT / "web" / "index.html", "/index.html": config.REPO_ROOT / "web" / "index.html", "/app": config.REPO_ROOT / "web" / "app.html"}
@@ -117,6 +117,30 @@ def execution_view(repo: Repository, record: dict, *, hide_owner: bool = False) 
     }
 
 
+def admin_view(repo: Repository, overrides: dict | None = None) -> dict:
+    """What an administrator needs to see and nothing that could be used: the settings are
+    named one by one, so a secret added to the configuration can never appear here.
+    `overrides` are settings this server replaces with its own, such as the demo's grader."""
+    return {
+        "dead_letters": repo.dead_letters(100),
+        "ledger": repo.ledger_entries()[-200:][::-1],
+        "settings": {
+            "storage": "files" if isinstance(repo, JsonRepository) else "database",
+            "grader": "offline stand-in" if config.FAKE_LLM else config.MODEL,
+            "effort": config.EFFORT,
+            "reply_timeout_s": config.PROBE_TIMEOUT_S,
+            "model_timeout_s": config.LLM_TIMEOUT_S,
+            "model_attempts": config.LLM_ATTEMPTS,
+            "requests_per_minute": config.RATE_PER_MINUTE,
+            "max_budget": config.MAX_BUDGET,
+            "broker_retries": config.BROKER_RETRIES,
+            "broker_approval": config.BROKER_APPROVAL,
+            "approval_lapses_s": APPROVAL_TTL_S,
+            **(overrides or {}),
+        },
+    }
+
+
 def public(record: dict) -> dict:
     return {k: v for k, v in record.items() if k not in ("sender", "idempotency_key")}
 
@@ -195,6 +219,9 @@ class ApiHandler(BaseHTTPRequestHandler):
         raise NotImplementedError
 
     def health(self) -> dict:
+        return {}
+
+    def settings(self) -> dict:
         return {}
 
     def route(self) -> str:
@@ -297,6 +324,9 @@ class ApiHandler(BaseHTTPRequestHandler):
         elif path == "/api/audit":
             if self._principal("audit:read"):
                 self._json(200, {"events": repo.audit_events(200)})
+        elif path == "/api/admin":
+            if self._principal("audit:read"):
+                self._json(200, admin_view(repo, self.settings()))
         else:
             self._not_found()
 

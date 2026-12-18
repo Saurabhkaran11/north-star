@@ -81,6 +81,7 @@ def gateway_address() -> str:
 
 
 GATEWAY_ADDRESS = gateway_address()
+DEMO_TIMEOUT_S = 6.0  # the sample agent that never answers should not hold a visitor for a minute
 STARTING = "The agents are still starting. Try again in a few seconds."
 
 
@@ -135,6 +136,9 @@ class Handler(webapi.ApiHandler):
     def limiter(self):
         return LIMITER
 
+    def settings(self):
+        return {"grader": "offline stand-in", "reply_timeout_s": DEMO_TIMEOUT_S} if STATE["mode"] == "demo" else {}
+
     def health(self):
         try:
             socket.create_connection(("127.0.0.1", GATEWAY_PORT), timeout=0.5).close()
@@ -175,9 +179,9 @@ def run_demo():
     flyer = sample_agent("flyer-writer", "Rate limit exceeded. Please try again later.")
     planner = sample_agent("week-planner", None)
     fake = dict(mailbox=False, llm=FakeLLM())
-    inspector = inspector_agent.build(seed="northstar web demo inspector", timeout_s=6.0, **fake)
+    inspector = inspector_agent.build(seed="northstar web demo inspector", timeout_s=DEMO_TIMEOUT_S, **fake)
     doctor = listing_doctor_agent.build(seed="northstar web demo doctor", **fake)
-    broker = broker_agent.build(seed="northstar web demo broker", timeout_s=6.0, **fake)
+    broker = broker_agent.build(seed="northstar web demo broker", timeout_s=DEMO_TIMEOUT_S, **fake)
 
     config.REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
     config.REGISTRY_PATH.write_text(

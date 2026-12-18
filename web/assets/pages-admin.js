@@ -1,13 +1,14 @@
 // Analytics and Administration. Each shows only what the server really provides.
 import {
-  el, store, need, agents, can, RANGES, inRange, mean, num, secs, plural, when, shortAddr, metrics as keyFigures, scoreLine,
-  badge, table, emptyState, errorState, skeleton, stat, card, linkButton, segmented, field,
+  el, store, need, agents, agentName, can, RANGES, inRange, mean, num, secs, plural, when, shortAddr, metrics as keyFigures, scoreLine,
+  badge, stateBadge, table, emptyState, errorState, skeleton, stat, card, linkButton, segmented, field,
   download, csv, BANDS,
 } from "./core.js";
 import { lineChart, stackChart, hbars, sparkline, buckets } from "./charts.js";
 import { toolName, took, median } from "./pages-agents.js";
+import { tabs } from "./pages-tools.js";
 
-const ui = { range: "all", tool: "", agent: "", auditQ: "" };
+const ui = { range: "all", tool: "", agent: "", auditQ: "", auditOnly: "" };
 const pct = (n, d) => (d ? `${num(100 * n / d)}%` : "n/a");
 /** For the large figures, where "under 0.1s" would wrap. */
 const brief = s => secs(s).replace("under ", "< ");
@@ -44,7 +45,7 @@ export function analytics({ rerender }) {
   body.append(keyFigures([
     { title: "Runs", items: [{ label: "Started", value: num(runs.length), href: "#/broker/executions" + (ui.tool ? "?tool=" + ui.tool : "") }, { label: "Succeeded", value: pct(ok.length, done.length), help: `${ok.length} of ${done.length} runs that finished. Cancelled runs and rejected plans are not counted as failures.` }, { label: "Typical time", value: brief(median(done.map(took))), help: "The middle value of all finished runs, so one slow run does not distort it." }] },
     { title: "Evaluations", items: [{ label: "Tests", value: num(cards.length) }, { label: "Average score", value: graded.length ? num(mean(graded.map(c => c.total))) : "n/a", help: "Fully graded tests only." }, { label: "Typical reply", value: answered.length ? brief(median(answered.map(c => c.median_latency_s))) : "n/a" }] },
-    { title: "Hiring", items: [{ label: "Hires", value: num(hires.length) }, { label: "Passed the check", value: pct(delivered.length, hires.length) }, { label: "Credits paid", value: num(delivered.reduce((s, h) => s + h.price, 0)) }] }]));
+    { title: "Hiring", items: [{ label: "Hires", value: num(hires.length) }, { label: "Passed the check", value: pct(delivered.length, hires.length) }, { label: "Credits paid", help: "From receipts. A cancelled job writes none, so the credit ledger can show more.", value: num(delivered.reduce((s, h) => s + h.price, 0)) }] }]));
 
   const groups = buckets(runs), between = g => `#/broker/executions?from=${g.from}&to=${g.to}${ui.tool ? "&tool=" + ui.tool : ""}`;
   const perDay = groups.map(g => ({ x: g.x, title: g.title, href: between(g), ok: g.items.filter(x => x.state === "succeeded").length, bad: g.items.filter(x => x.state === "failed").length, other: g.items.filter(x => !ended(x)).length }));
@@ -76,38 +77,76 @@ export function analytics({ rerender }) {
 }
 
 // ---------------------------------------------------------------- Administration
-export function admin({ rerender }) {
-  const d = store.data;
-  const body = el("div", "stack");
-  if (!can("audit:read")) return { title: "Administration", crumbs: [], body: emptyState("Administrators only", "Your role does not include the audit log or access settings.") };
-  const audit = need("/api/audit"), metrics = need("/api/metrics");
-  const facts = el("dl", "kv");
-  facts.append(el("dt", {}, "Signed in as"), el("dd", {}, d.user.id || "local user"), el("dt", {}, "Role"), el("dd", {}, d.user.role), el("dt", {}, "Access keys"), el("dd", {}, d.user.auth ? "Required for every request" : "Not required. Anyone who can reach this server is an administrator."), el("dt", {}, "Mode"), el("dd", {}, d.mode === "live" ? "Live agents" : "Demo data"));
-  const perms = [...new Set(Object.values(d.roles || {}).flat())].sort();
-  body.append(el("div", "grid two", card("This workspace", facts, d.user.auth ? null : el("p", "banner", "Set access keys before exposing this server beyond your own machine.")),
-    el("section", "card flush", el("div", "card-head", el("h2", {}, "Roles and permissions"), el("p", "muted small", "Fixed by the server. Roles cannot be edited here.")),
-      table({ label: "What each role may do", pageSize: 0, columns: [{ label: "Permission", cell: p => el("code", {}, p) }, ...Object.keys(d.roles || {}).map(role => ({ label: role[0].toUpperCase() + role.slice(1), cell: p => (d.roles[role].includes(p) ? badge("Yes", "pass") : el("span", "muted", "No")) }))], rows: perms }))));
-  body.append(card("Users and access keys", el("p", {}, "There is no API for creating or revoking keys, so this page has no buttons for it. An administrator with shell access manages them:"),
-    el("ol", {}, el("li", {}, "Generate a long random key and keep it secret."), el("li", {}, "Add user:role:sha256-of-the-key to the NORTHSTAR_API_KEYS setting (see docs/DEPLOYMENT.md). Only the hash is stored."), el("li", {}, "Restart the web app. Remove the entry and restart to revoke.")),
-    el("p", "muted small", "Billing, workspaces and single sign-on are not implemented.")));
-  if (metrics?.value) {
-    const rows = Object.entries(metrics.value.agents || {}).map(([a, v]) => ({ a, ...v }));
-    body.append(el("section", "card flush", el("div", "card-head", el("h2", {}, "Usage since this server started")), table({ label: "Requests by agent", pageSize: 0, empty: "No requests counted yet.", columns: [{ label: "Agent", cell: r => toolName(r.a) }, { label: "Requests", num: true, cell: r => num(r.requests) }, { label: "Failed", num: true, cell: r => num(r.failed) }, { label: "Failure rate", num: true, cell: r => `${num(100 * r.failure_rate, 1)}%` }], rows })));
-  }
-  const events = audit?.value?.events || [];
-  const search = el("input", { type: "search", value: ui.auditQ, placeholder: "Actor, action or outcome" });
-  const out = el("div");
-  const shown = () => events.filter(e => !ui.auditQ || JSON.stringify(e).toLowerCase().includes(ui.auditQ.toLowerCase()));
-  const draw = () => out.replaceChildren(table({ label: "Audit log", pageSize: 15, sortBy: "When", empty: "No audit event matches.", columns: [
+const block = (title, lede, ...rest) => el("section", "card flush", el("div", "card-head", el("h2", {}, title), lede ? el("p", "muted small", lede) : null), ...rest);
+const TOOLS = ["northstar-inspector", "northstar-listing-doctor", "northstar-broker"];
+const open = x => x.state === "received" || x.state === "running" || x.state === "awaiting_approval";
+const runLink = id => el("a", { class: "link", href: "#/broker/executions?open=" + encodeURIComponent(id) }, "Open");
+
+function health(rerender) {
+  const h = need("/healthz"), ex = need("/api/executions"), metrics = need("/api/metrics"), info = need("/api/admin");
+  if (ex?.error || info?.error) return [errorState((ex?.error || info.error), rerender)];
+  if (!h || !ex || !info) return [skeleton(true)];
+  const runs = ex.value.executions, live = runs.filter(open), lost = info.value.dead_letters, up = h.value, count = metrics?.value?.agents || {}, day = runs.filter(x => inRange(x.created_at, "24h")), failed = day.filter(x => x.state === "failed");
+  const check = (name, good, words, note) => el("li", {}, el("b", {}, name), badge(words, good ? "pass" : "fail"), el("span", "muted small", note));
+  return [el("section", "card stack", el("h2", {}, "Platform health"), el("ul", "health",
+    check("Web server", true, "Answering", "It served this page's data"),
+    check("Storage", up?.storage === "ok", up?.storage === "ok" ? "Working" : "Unavailable", info.value.settings.storage === "files" ? "JSON files on this machine" : "Database"),
+    check("Agents", up?.agents === "ready" || up?.agents == null, up?.agents === "ready" ? "Reachable" : up?.agents === "starting" ? "Starting" : "Not reported", "Checked through the agent gateway"),
+    check("Last 24 hours", !failed.length, failed.length ? `${failed.length} failed` : "No failures", `${plural(day.length, "run")} started`))),
+  block("Agent status", "Counts are for this server process since it started. The last run comes from stored records.", table({ label: "Agent status", pageSize: 0, rows: TOOLS.map(a => ({ a, n: count[a], last: runs.find(x => x.agent === a), live: live.filter(x => x.agent === a).length })), columns: [
+    { label: "Agent", cell: r => el("b", {}, toolName(r.a)) }, { label: "Open now", num: true, cell: r => r.live }, { label: "Requests", num: true, cell: r => num(r.n?.requests || 0) }, { label: "Failed", num: true, cell: r => num(r.n?.failed || 0) },
+    { label: "Last run", cell: r => (r.last ? el("span", "row", stateBadge(r.last.state), when(r.last.created_at)) : "Never") }] })),
+  block("Open runs", "Queued, running, or waiting for an answer.", table({ label: "Open runs", pageSize: 8, empty: "Nothing is running or waiting.", rows: live, columns: [{ label: "Agent", cell: x => toolName(x.agent) }, { label: "Status", cell: x => stateBadge(x.state) }, { label: "Started", cell: x => when(x.created_at) }, { label: "By", cell: x => x.owner || "unknown" }, { label: "Detail", cell: x => runLink(x.id) }] })),
+  block("Dead letters", "Requests that were accepted but could not be finished. They are kept for review and are not retried by themselves.", table({ label: "Dead letters", pageSize: 8, empty: "None. Every accepted request was finished or closed.", rows: lost, columns: [{ label: "When", cell: x => when(x.at) }, { label: "Agent", cell: x => toolName(x.agent) }, { label: "Reason", cell: x => el("span", "wrap", x.reason) }, { label: "Request", cell: x => el("span", "wrap", (x.summary || "").slice(0, 100)) }, { label: "Detail", cell: x => runLink(x.execution_id) }] }))];
+}
+const ENTRY = { reserve: "Set aside", commit: "Paid", release: "Given back" };
+function ledger(rerender) {
+  const info = need("/api/admin"), jobs = store.data.jobs;
+  if (info?.error) return [errorState(info.error, rerender)];
+  if (!info) return [skeleton()];
+  const rows = info.value.ledger, total = kind => rows.filter(l => l.kind === kind).reduce((n, l) => n + l.amount, 0);
+  if (!rows.length) return [emptyState("The ledger is empty", "An entry is written each time the Broker sets credits aside, pays an agent, or gives credits back.", linkButton("Give the Broker a job", "#/broker", "primary"))];
+  return [keyFigures([{ title: "Entries shown", items: [{ label: "Set aside", value: num(total("reserve")) }, { label: "Paid", value: num(total("commit")) }, { label: "Given back", value: num(total("release")) }, { label: "Still held", value: num(Math.max(0, total("reserve") - total("commit") - total("release"))), help: "Set aside and neither paid nor given back. Only open jobs should hold credits." }] }, { title: "On receipts", span: 2, items: [{ label: "Credits paid", help: "Can be lower than the ledger: a cancelled job pays for work already delivered but writes no receipt.", value: num(jobs.reduce((n, j) => n + j.spent, 0)) }, { label: "Credits budgeted", value: num(jobs.reduce((n, j) => n + j.budget, 0)) }] }]),
+    el("div", "row", el("button", { class: "btn", type: "button", onclick: () => download("north-star-ledger.csv", csv([["at", "entry", "agent", "credits", "owner", "execution"], ...rows.map(l => [l.at, ENTRY[l.kind] || l.kind, agentName(l.agent_address), l.amount, l.owner, l.execution_id])]), "text/csv") }, "Export (CSV)"), el("span", "muted small", "The newest 200 entries. Credits are counted by North Star; no money moves.")),
+    table({ label: "Credit ledger", pageSize: 15, rows, sortBy: "When", columns: [{ label: "When", sort: l => l.at, cell: l => when(l.at) }, { label: "Entry", sort: l => l.kind, cell: l => badge(ENTRY[l.kind] || l.kind, l.kind === "commit" ? "pass" : "") }, { label: "Agent", cell: l => agentName(l.agent_address) }, { label: "Credits", num: true, sort: l => l.amount, cell: l => l.amount }, { label: "For", cell: l => l.owner || "unknown" }, { label: "Job", cell: l => el("a", { class: "link", href: "#/broker/job/" + encodeURIComponent(l.execution_id) }, "Open") }] })];
+}
+function auditLog(rerender) {
+  const audit = need("/api/audit");
+  if (audit?.error) return [errorState(audit.error, rerender)];
+  if (!audit) return [skeleton()];
+  const events = audit.value.events, out = el("div");
+  if (!events.length) return [emptyState("No audit events yet", "Sign-in failures, refused requests and accepted requests are recorded here.")];
+  const refused = e => e.outcome !== "ok", search = el("input", { type: "search", value: ui.auditQ, placeholder: "Actor, action, target or outcome" });
+  const shown = () => events.filter(e => (ui.auditOnly !== "refused" || refused(e)) && (!ui.auditQ || `${e.actor} ${e.action} ${e.target} ${e.outcome}`.toLowerCase().includes(ui.auditQ.trim().toLowerCase())));
+  const draw = () => out.replaceChildren(table({ label: "Audit log", pageSize: 15, sortBy: "When", empty: "No audit event matches.", rows: shown(), columns: [
     { label: "When", sort: e => e.at, cell: e => when(e.at) }, { label: "Actor", cell: e => el("span", "wrap", (e.actor || "").startsWith("agent1") ? shortAddr(e.actor) : e.actor || "unknown") },
     { label: "Action", sort: e => e.action, cell: e => el("code", {}, e.action) }, { label: "Target", cell: e => el("span", "wrap", e.target || "") },
-    { label: "Outcome", cell: e => (e.outcome === "ok" ? badge("ok", "pass") : badge(e.outcome || "unknown", /denied|unauth|reject|fail/.test(e.action + e.outcome) ? "fail" : "warn")) }], rows: shown() }));
-  search.addEventListener("input", () => { ui.auditQ = search.value; draw(); });
-  const section = el("section", "stack", el("h2", {}, "Audit log"));
-  if (audit?.error) section.append(errorState(audit.error, rerender));
-  else if (!audit) section.append(skeleton());
-  else if (!events.length) section.append(emptyState("No audit events yet", "Sign-in failures, refused requests and accepted requests are recorded here."));
-  else { draw(); section.append(el("div", "toolbar", field("Search the audit log", search, { cls: "search" }), el("button", { class: "btn", type: "button", onclick: () => download("north-star-audit.csv", csv([["at", "actor", "action", "target", "outcome"], ...shown().map(e => [e.at, e.actor, e.action, e.target, e.outcome])]), "text/csv") }, "Export (CSV)")), el("p", "muted small", `The latest ${plural(events.length, "event")}. The server returns at most 200.`), out); }
-  body.append(section);
-  return { title: "Administration", lede: "Who can do what, and what has been done.", crumbs: [], body };
+    { label: "Outcome", cell: e => (e.outcome === "ok" ? badge("ok", "pass") : badge(e.outcome || "unknown", /denied|unauth|reject|fail/.test(e.action + e.outcome) ? "fail" : "warn")) }] }));
+  search.addEventListener("input", () => { ui.auditQ = search.value; draw(); }); draw();
+  return [el("div", "toolbar", field("Search the audit log", search, { cls: "search" }), field("Show", el("select", { id: "audit-show", onchange: e => { ui.auditOnly = e.target.value; draw(); } }, [["", "Everything"], ["refused", "Refused or failed"]].map(([v, n]) => el("option", { value: v, selected: ui.auditOnly === v }, n)))),
+    el("button", { class: "btn", type: "button", onclick: () => download("north-star-audit.csv", csv([["at", "actor", "action", "target", "outcome"], ...shown().map(e => [e.at, e.actor, e.action, e.target, e.outcome])]), "text/csv") }, "Export (CSV)")),
+    el("p", "muted small", `The newest ${plural(events.length, "event")}. The server returns at most 200, and never the words of a request.`), out];
+}
+function access() {
+  const d = store.data, perms = [...new Set(Object.values(d.roles || {}).flat())].sort(), word = { "agent:ask": "Run agents and answer plans", "audit:read": "Open Administration", "data:read": "See agents, scores and their own runs", "data:read_all": "See everyone's runs and receipts", "job:cancel": "Cancel a run", "metrics:read": "See usage and model cost" };
+  return [card("Sign-in", el("dl", "kv", el("dt", {}, "You are"), el("dd", {}, `${d.user.id || "local user"}, ${d.user.role}`), el("dt", {}, "Access keys"), el("dd", {}, d.user.auth ? "Required for every request" : "Not required. Anyone who can reach this server is an administrator.")), d.user.auth ? null : el("p", "note-warn", "Set access keys before anyone else can reach this server.")),
+    block("Roles and permissions", "Fixed by the server, so they cannot be edited here.", table({ label: "What each role may do", pageSize: 0, rows: perms, columns: [{ label: "Permission", cell: p => el("div", "stack tight", el("span", {}, word[p] || p), el("code", "muted small", p)) }, ...Object.keys(d.roles || {}).map(role => ({ label: role[0].toUpperCase() + role.slice(1), cell: p => (d.roles[role].includes(p) ? badge("Yes", "pass") : el("span", "muted", "No")) }))] })),
+    card("Add or remove a key", el("p", {}, "Keys are managed on the server by someone with shell access. There is no API for it, so there is no button."),
+      el("ol", "steps", el("li", {}, "Generate a long random key and keep it secret."), el("li", "wrap", "Add user:role:sha256-of-the-key to the NORTHSTAR_API_KEYS setting, as docs/DEPLOYMENT.md shows. Only the hash is stored."), el("li", {}, "Restart the web app. To revoke a key, remove its entry and restart."))) ];
+}
+function settings(rerender) {
+  const info = need("/api/admin");
+  if (info?.error) return [errorState(info.error, rerender)];
+  if (!info) return [skeleton()];
+  const s = info.value.settings, rows = [
+    ["Mode", store.data.mode === "live" ? "Live agents" : "Demo data", "How the server was started"], ["Storage", s.storage === "files" ? "JSON files" : "Database", "NORTHSTAR_DATABASE_URL"], ["Grader", s.grader === "offline stand-in" ? "Offline stand-in, no model is called" : s.grader, "NORTHSTAR_MODEL"], ["Grader effort", s.effort, "NORTHSTAR_EFFORT"],
+    ["Wait for an agent's reply", secs(s.reply_timeout_s), "NORTHSTAR_PROBE_TIMEOUT_S"], ["Wait for the model", `${secs(s.model_timeout_s)}, up to ${plural(s.model_attempts, "attempt")}`, "NORTHSTAR_LLM_TIMEOUT_S"], ["Requests allowed", `${num(s.requests_per_minute)} a minute for each person`, "NORTHSTAR_RATE_PER_MINUTE"],
+    ["Largest budget", `${num(s.max_budget)} credits`, "NORTHSTAR_MAX_BUDGET"], ["Broker retries", `${num(s.broker_retries)} for an agent that does not answer`, "NORTHSTAR_BROKER_RETRIES"], ["Broker asks before hiring", s.broker_approval === "off" ? "Only when the request says so" : s.broker_approval, "NORTHSTAR_BROKER_APPROVAL"], ["A plan lapses after", secs(s.approval_lapses_s), "Fixed"]];
+  return [block("Settings in use", (store.data.mode === "live" ? "As this web server reads them. Agents that run as separate processes read their own environment. " : "") + "Change one in the environment and restart. Secrets are never sent to this page.", table({ label: "Settings in use", pageSize: 0, rows, columns: [{ label: "Setting", cell: r => el("b", {}, r[0]) }, { label: "Value", cell: r => el("span", "wrap", String(r[1])) }, { label: "Set by", cell: r => (r[2].startsWith("NORTH") ? el("code", {}, r[2]) : r[2]) }] }))];
+}
+const ADMIN = [["", "Health", health], ["ledger", "Credit ledger", ledger], ["audit", "Audit log", auditLog], ["access", "Access", access], ["settings", "Settings", settings]];
+export function admin({ parts, rerender }) {
+  if (!can("audit:read")) return { title: "Administration", crumbs: [], body: emptyState("Administrators only", "Your role does not include the audit log or access settings.") };
+  const tab = ADMIN.find(t => t[0] === (parts[1] || "")) || ADMIN[0];
+  return { title: "Administration", lede: "Is it healthy, what has it spent, who can do what, and what has been done.", crumbs: [], body: el("div", "stack", tabs("admin", ADMIN.map(([key, label]) => [key, label]), tab[0]), ...tab[2](rerender)) };
 }

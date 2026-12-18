@@ -49,7 +49,25 @@ def _doctor(system: str, user: str) -> dict:
         "test_prompt": "Offline mode: no test prompt generated.",
         "unverified_claims": [w for w in ("best", "fastest", "any") if re.search(rf"\b{w}\b", listing, re.I)],
         "changes": ["Offline heuristic: title taken from the first line."],
+        "claims": [{"claim": first, "status": "untestable", "evidence": "Offline heuristic: not checked."}],
+        "keywords": sorted(_words(first))[:6],
     }
+
+
+def _consistency(system: str, user: str) -> dict:
+    replies = re.findall(r"<reply run=\"\d+\">\n?(.*?)\n?</reply>", user, re.S)
+    pairs = []
+    for a, b in zip(replies, replies[1:]):
+        wa, wb = _words(a), _words(b)
+        same = a.strip() == b.strip() or (bool(wa | wb) and len(wa & wb) / len(wa | wb) >= 0.3)
+        pairs.append({"equivalent": same, "reason": "Offline heuristic: word overlap."})
+    return {"pairs": pairs}
+
+
+def _cases(system: str, user: str) -> dict:
+    claim = _tag(user, "claim")
+    count = int(re.search(r"Write (\d+) prompts", system).group(1))
+    return {"cases": [{"prompt": f"Show what you do ({i + 1}): {claim}", "checks": "Offline heuristic: any on-topic reply."} for i in range(count)]}
 
 
 def _plan(system: str, user: str) -> dict:
@@ -77,6 +95,8 @@ DEFAULT_HANDLERS: dict[str, Callable[[str, str], dict]] = {
     "ListingRewrite": _doctor,
     "BrokerPlan": _plan,
     "MergedAnswer": _merge,
+    "ConsistencyVerdict": _consistency,
+    "TestPlan": _cases,
 }
 
 

@@ -1,0 +1,193 @@
+"""The web server's access rules, over real HTTP. The gateway is replaced by a stub."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from northstar import config, observability, repo as repo_module, security
+
+ROOT = Path(__file__).resolve().parent.parent
+KEYS = {name: security.new_api_key() for name in ("alice", "bob", "vera", "root")}
+ROLES = {"alice": "operator", "bob": "operator", "vera": "viewer", "root": "admin"}
+
+
+def load_webapp(monkeypatch, with_keys: bool, rate: float = 1000):
+    monkeypatch.setattr("sys.argv", ["webapp.py"])
+    monkeypatch.setattr(config, "RATE_PER_MINUTE", rate)
+    if with_keys:
+        monkeypatch.setenv("NORTHSTAR_API_KEYS", ",".join(f"{u}:{ROLES[u]}:{security.hash_key(k)}" for u, k in KEYS.items()))
+    else:
+        monkeypatch.delenv("NORTHSTAR_API_KEYS", raising=False)
+    spec = importlib.util.spec_from_file_location("northstar_webapp_under_test", ROOT / "scripts" / "webapp.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Server:
+    def __init__(self, module):
+        self.module, self.asked = module, []
+
+        def stub(tool, text, user="", correlation_id=""):
+            self.asked.append({"tool": tool, "text": text, "user": user, "correlation_id": correlation_id})
+            return {"ok": True, "reply": f"reply to {user}", "seconds": 0.1}
+
+        module.ask_gateway = stub
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), module.Handler)
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def call(self, path, user=None, body=None, headers=None, raw=None):
+        head = {"Content-Type": "application/json"} if body is not None or raw is not None else {}
+        if user:
+            head["Authorization"] = f"Bearer {KEYS.get(user, user)}"
+        head.update(headers or {})
+        data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+        request = urllib.request.Request(self.base + path, data=data, headers=head)
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return response.status, json.loads(response.read() or b"{}"), dict(response.headers)
+        except urllib.error.HTTPError as e:
+            payload = e.read()
+            return e.code, (json.loads(payload) if payload.startswith(b"{") else {}), dict(e.headers)
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+@pytest.fixture
+def secured(monkeypatch):
+    server = Server(load_webapp(monkeypatch, with_keys=True))
+    yield server
+    server.close()
+
+
+@pytest.fixture
+def open_local(monkeypatch):
+    server = Server(load_webapp(monkeypatch, with_keys=False))
+    yield server
+    server.close()
+
+
+ASK = {"tool": "broker", "text": "launch my winter shop"}
+
+
+def test_without_keys_the_app_behaves_as_before(open_local):
+    status, data, _ = open_local.call("/api/data")
+    assert status == 200 and data["mode"] == "live" and data["user"] == {"id": "local", "role": "admin", "auth": False}
+    assert open_local.call("/api/ask", body=ASK)[0] == 200
+
+
+def test_every_api_route_needs_a_valid_key(secured):
+    for path in ("/api/data", "/api/metrics", "/api/executions", "/api/audit"):
+        assert secured.call(path)[0] == 401, path
+        assert secured.call(path, user="ns_not-a-real-key")[0] == 401, path
+    assert secured.call("/api/ask", body=ASK)[0] == 401 and secured.asked == []
+    assert secured.call("/healthz")[0] == 200  # health needs no key and says nothing sensitive
+    failures = [e for e in repo_module.get_repository().audit_events() if e["action"] == "auth.failed"]
+    assert len(failures) == 9 and all("ns_" not in json.dumps(e) for e in failures)  # the bad key is not logged
+
+
+def test_roles_are_enforced(secured):
+    assert secured.call("/api/data", user="vera")[0] == 200
+    assert secured.call("/api/ask", user="vera", body=ASK)[0] == 403 and secured.asked == []  # a viewer cannot run tools
+    assert secured.call("/api/metrics", user="alice")[0] == 403 and secured.call("/api/audit", user="alice")[0] == 403
+    assert secured.call("/api/metrics", user="root")[0] == 200 and secured.call("/api/audit", user="root")[0] == 200
+    status, _, _ = secured.call("/api/ask", user="alice", body=ASK)
+    assert status == 200 and secured.asked[0]["user"] == "alice" and secured.asked[0]["correlation_id"].startswith("c_")
+
+
+def test_users_see_only_their_own_receipts(secured):
+    repo = repo_module.get_repository()
+    repo.save_job({"owner": "alice", "need": "alice's job", "created_at": "t", "hires": []})
+    repo.save_job({"owner": "bob", "need": "bob's job", "created_at": "t", "hires": []})
+    repo.save_scorecard({"address": "agent1qx", "total": 80, "graded": True, "created_at": "t"})
+    needs = lambda user: [j["need"] for j in secured.call("/api/data", user=user)[1]["jobs"]]  # noqa: E731
+    assert needs("alice") == ["alice's job"] and needs("bob") == ["bob's job"] and needs("vera") == []
+    assert needs("root") == ["alice's job", "bob's job"]  # only an admin sees everything
+    assert "agent1qx" in secured.call("/api/data", user="vera")[1]["scorecards"]  # scores are the public list
+
+
+def test_users_see_only_their_own_executions(secured):
+    repo = repo_module.get_repository()
+    for owner in ("alice", "bob"):
+        repo.create_execution({"id": f"x_{owner}", "correlation_id": "c", "agent": "a", "kind": "chat", "owner": owner, "sender": "", "state": "succeeded",
+                               "idempotency_key": "", "summary": "", "created_at": "t", "updated_at": "t", "error": ""})
+    ids = lambda user: [e["id"] for e in secured.call("/api/executions", user=user)[1]["executions"]]  # noqa: E731
+    assert ids("alice") == ["x_alice"] and ids("bob") == ["x_bob"] and sorted(ids("root")) == ["x_alice", "x_bob"]
+
+
+def test_request_limits(secured):
+    assert secured.call("/api/ask", user="alice", body={"tool": "broker", "text": "x" * 6001})[0] == 400
+    status, data, _ = secured.call("/api/ask", user="alice", raw=b'{"tool":"broker","text":"' + b"x" * 30000 + b'"}')
+    assert status == 413 and "too large" in data["reply"]
+    assert secured.call("/api/ask", user="alice", body={"tool": "rm -rf", "text": "hello"})[0] == 400
+    assert secured.call("/api/ask", user="alice", raw=b"not json")[0] == 400
+    assert secured.call("/api/ask", user="alice", body={"tool": "broker", "text": 12})[0] == 400
+    assert secured.asked == []
+
+
+def test_cross_site_and_wrong_content_type_are_refused(secured):
+    assert secured.call("/api/ask", user="alice", body=ASK, headers={"Origin": "https://evil.example"})[0] == 403
+    assert secured.call("/api/ask", user="alice", body=ASK, headers={"Content-Type": "text/plain"})[0] == 403
+    assert secured.asked == []
+
+
+def test_web_rate_limit_is_per_user(monkeypatch):
+    server = Server(load_webapp(monkeypatch, with_keys=True, rate=3))
+    try:
+        codes = [server.call("/api/ask", user="alice", body=ASK)[0] for _ in range(5)]
+        assert codes == [200, 200, 200, 429, 429]
+        status, _, headers = server.call("/api/ask", user="alice", body=ASK)
+        assert status == 429 and int(headers["Retry-After"]) >= 1
+        assert server.call("/api/ask", user="bob", body=ASK)[0] == 200  # another user is not affected
+        assert len(server.asked) == 4
+    finally:
+        server.close()
+
+
+def test_security_headers_and_no_secrets_in_responses(secured, monkeypatch):
+    request = urllib.request.Request(secured.base + "/")
+    with urllib.request.urlopen(request, timeout=10) as response:
+        headers = dict(response.headers)
+    assert headers["X-Content-Type-Options"] == "nosniff" and headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+    secured.call("/api/ask", user="alice", body=ASK)
+    everything = json.dumps([secured.call(p, user="root")[1] for p in ("/api/data", "/api/metrics", "/api/audit", "/api/executions")])
+    for key in KEYS.values():
+        assert key not in everything
+    assert secured.module.GATEWAY_TOKEN not in everything and "launch my winter shop" not in everything  # no message bodies in audit
+
+
+def test_metrics_report_requests_and_failures(secured):
+    secured.call("/api/ask", user="alice", body=ASK)
+    secured.module.ask_gateway = lambda *a, **k: {"ok": False, "reply": "down", "seconds": 0.0}
+    secured.call("/api/ask", user="alice", body=ASK)
+    snapshot = secured.call("/api/metrics", user="root")[1]
+    assert snapshot["agents"]["web"] == {"requests": 2.0, "failed": 1.0, "failure_rate": 0.5}
+    assert observability.metrics.get("requests_total", agent="web") == 2
+
+
+def test_database_users_can_sign_in(monkeypatch, tmp_path):
+    from northstar.repo import SqlRepository
+
+    url = f"sqlite:///{tmp_path / 'users.db'}"
+    SqlRepository(url, create=True).upsert_user("dana", "viewer", security.hash_key("ns_dana-key-for-test-only"))
+    server = Server(load_webapp(monkeypatch, with_keys=True))
+    monkeypatch.setenv("NORTHSTAR_DATABASE_URL", url)
+    repo_module._repo = None
+    try:
+        status, data, _ = server.call("/api/data", user="ns_dana-key-for-test-only")
+        assert status == 200 and data["user"] == {"id": "dana", "role": "viewer", "auth": True}
+        assert server.call("/api/ask", user="ns_dana-key-for-test-only", body=ASK)[0] == 403
+    finally:
+        server.close()

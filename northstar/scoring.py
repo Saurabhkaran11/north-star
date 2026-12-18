@@ -35,6 +35,8 @@ class Probe:
     latency_s: float | None = None
     text: str = ""
     error: str | None = None
+    prompt: str = ""  # which test prompt this run used (cases can differ)
+    attempts: int = 1
 
 
 class JudgeVerdict(BaseModel):
@@ -93,16 +95,40 @@ def shape(text: str) -> dict[str, bool]:
     }
 
 
-def consistency_score(probes: list[Probe]) -> float:
-    replies = [p.text for p in probes if p.replied]
-    if len(replies) < 2:
-        return 0.0
-    a, b = replies[0], replies[1]
+SEMANTIC_SHARE = 0.6  # when meaning was compared, it decides this share of the consistency marks
+
+
+def quality_score_many(verdicts: list[JudgeVerdict]) -> float:
+    """Every graded reply counts: the mean of each reply's quality marks."""
+    return sum(quality_score(v) for v in verdicts) / len(verdicts) if verdicts else 0.0
+
+
+def repeat_replies(probes: list[Probe]) -> list[str]:
+    """Replies to the first test prompt: the runs that are meant to be repeats of each other."""
+    replied = [p for p in probes if p.replied]
+    return [p.text for p in replied if p.prompt == replied[0].prompt] if replied else []
+
+
+def _structural(a: str, b: str) -> float:
     shape_a, shape_b = shape(a), shape(b)
     checks = [shape_a[k] == shape_b[k] for k in shape_a]
     shorter, longer = sorted((len(a.strip()), len(b.strip())))
     checks.append(longer > 0 and shorter / longer >= 0.5)
-    return WEIGHTS["consistency"] * sum(checks) / len(checks)
+    return sum(checks) / len(checks)
+
+
+def consistency_score(probes: list[Probe], semantic: float | None = None) -> float:
+    """Same task twice should give the same kind of answer. `semantic` is the share of
+    repeat pairs a grader judged to mean the same (None when meaning was not compared;
+    the score is then structural only, as it was before)."""
+    replies = repeat_replies(probes)
+    if len(replies) < 2:
+        return 0.0
+    pairs = list(zip(replies, replies[1:]))
+    structural = sum(_structural(a, b) for a, b in pairs) / len(pairs)
+    if semantic is None:
+        return WEIGHTS["consistency"] * structural
+    return WEIGHTS["consistency"] * ((1 - SEMANTIC_SHARE) * structural + SEMANTIC_SHARE * semantic)
 
 
 def verdict_line(total: float) -> str:
@@ -127,6 +153,11 @@ class Scorecard:
     replies: int
     median_latency_s: float | None
     notes: list[str] = field(default_factory=list)
+    graded_replies: int = 0  # how many replies the quality grader actually graded
+    semantic_checked: bool = False  # True when meaning, not only shape, was compared
+    cases: list[dict] = field(default_factory=list)  # per test prompt: runs, replies, quality
+    flags: list[str] = field(default_factory=list)  # e.g. a reply that addressed the grader
+    correlation_id: str = ""
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     def to_dict(self) -> dict:
@@ -145,6 +176,7 @@ class Scorecard:
             verdict_line(self.total) if self.graded else "Verdict: incomplete. Run the test again for a full score.",
             f"Agent: `{self.address}`",
             f"Replied to {self.replies} of {self.runs} test runs, median reply time {latency}.",
+            *([f"Test prompts used: {len(self.cases)}."] if len(self.cases) > 1 else []),
             "",
             row("answers", "Answers at all"),
             row("speed", "Speed"),
@@ -154,6 +186,7 @@ class Scorecard:
             f"Why: {self.reason}",
         ]
         lines += [f"Note: {n}" for n in self.notes]
+        lines += [f"Warning: {f}" for f in self.flags]
         lines.append("Quality is an automated opinion from a language model, not a guarantee.")
         return "\n".join(lines)
 
@@ -168,12 +201,21 @@ def build_scorecard(
     graded: bool,
     reason: str,
     notes: list[str] | None = None,
+    verdicts: list[JudgeVerdict] | None = None,
+    semantic: float | None = None,
+    cases: list[dict] | None = None,
+    flags: list[str] | None = None,
+    correlation_id: str = "",
 ) -> Scorecard:
+    """`verdict` grades one reply (the original form). `verdicts` grades every reply that
+    was graded; quality is then their mean."""
+    if verdicts is None:
+        verdicts = [verdict] if verdict is not None else []
     parts = {
         "answers": answers_score(probes),
         "speed": speed_score(probes),
-        "quality": quality_score(verdict) if graded else 0.0,
-        "consistency": consistency_score(probes),
+        "quality": quality_score_many(verdicts) if graded else 0.0,
+        "consistency": consistency_score(probes, semantic),
     }
     latencies = [p.latency_s for p in probes if p.replied and p.latency_s is not None]
     return Scorecard(
@@ -188,4 +230,9 @@ def build_scorecard(
         replies=sum(p.replied for p in probes),
         median_latency_s=statistics.median(latencies) if latencies else None,
         notes=notes or [],
+        graded_replies=len(verdicts) if graded else 0,
+        semantic_checked=semantic is not None,
+        cases=cases or [],
+        flags=flags or [],
+        correlation_id=correlation_id,
     )

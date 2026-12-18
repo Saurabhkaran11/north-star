@@ -1,0 +1,22 @@
+# Never upload secrets or local state. This file replaces .gitignore for Vercel uploads.
+.env
+.env.*
+!.env.example
+data/
+*_data.json
+.venv/
+.git/
+.claude/
+.playwright-mcp/
+.pytest_cache/
+__pycache__/
+tests/
+evals/
+docs/
+migrations/
+scripts/
+agents/
+alembic.ini
+requirements.txt
+pytest.ini
+PR_DESCRIPTION.md

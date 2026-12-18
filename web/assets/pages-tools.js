@@ -1,7 +1,7 @@
 // The Inspector and Listing Doctor workspaces, and what the Broker page shares with them.
 import {
-  el, store, need, runTool, act, confirmDialog, session, api, agents, agentName, can, BANDS, when, secs,
-  badge, evidence, table, emptyState, errorState, skeleton, card, linkButton, field, validate,
+  el, store, need, runTool, act, confirmDialog, session, api, agents, agentName, can, BANDS, stateBadge, when, secs,
+  load, drawer, badge, evidence, table, emptyState, errorState, skeleton, card, linkButton, field, validate,
   num, plural, ago, WEIGHTS, PART_LABELS, scoreLine, source, copyButton, renderReply, progress, modal, toast, download, csv,
 } from "./core.js";
 import { exportButtons, historyTable, change } from "./pages-agents.js";
@@ -14,7 +14,6 @@ export const drafts = {
 // What has been typed survives a reload of this tab.
 for (const [tool, saved] of Object.entries(session.kept("northstar-drafts") || {})) if (drafts[tool]) Object.assign(drafts[tool], saved);
 addEventListener("pagehide", () => session.keep("northstar-drafts", drafts));
-const doctorRuns = [];   // this browser session only
 const ui = { histQ: "", prefilled: "", cmp: "", cmpA: "", cmpB: "", linked: "" };
 export const tabs = (base, items, current) => el("nav", { class: "tabs", "aria-label": "Sections of this workspace" }, items.map(([key, label]) => el("a", { href: `#/${base}${key ? "/" + key : ""}`, "aria-current": key === current ? "page" : null }, label)));
 export const bind = (draft, key, control) => { control.addEventListener("input", () => { draft[key] = control.type === "checkbox" ? control.checked : control.value; }); return control; };
@@ -222,55 +221,103 @@ function claimBadge(text) {
   if (/confirmed|supported|verified|passed/i.test(text)) return badge("Supported by test", "pass");
   return badge("Unverified", "warn");
 }
+// The lines a rewrite never touches, so they are neither struck out nor lost when it is copied.
+const FACT = /^\s*(address|price|handle|avatar|creator)\s*:/i;
+/** Which words two texts share, in order (longest common subsequence). Returns both with `kept` marks. */
+function compareWords(before, after) {
+  const cut = t => t.split(/(\s+)/).filter(Boolean).slice(0, 900), a = cut(before), b = cut(after), key = w => w.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
+  const A = a.map((w, i) => [key(w), i]).filter(([w]) => w), B = b.map((w, i) => [key(w), i]).filter(([w]) => w);
+  const grid = Array.from({ length: A.length + 1 }, () => new Uint16Array(B.length + 1));
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) grid[i][j] = A[i][0] === B[j][0] ? grid[i + 1][j + 1] + 1 : Math.max(grid[i + 1][j], grid[i][j + 1]);
+  const keptA = new Set(), keptB = new Set();
+  for (let i = 0, j = 0; i < A.length && j < B.length;) { if (A[i][0] === B[j][0]) { keptA.add(A[i++][1]); keptB.add(B[j++][1]); } else if (grid[i + 1][j] >= grid[i][j + 1]) i++; else j++; }
+  const mark = (words, kept) => words.map((w, i) => ({ w, kept: !key(w) || kept.has(i) }));
+  return [mark(a, keptA), mark(b, keptB)];
+}
+/** Consecutive changed words become one <del> or <ins>, which screen readers can announce. */
+function marked(words, tag) {
+  const out = []; let run = [];
+  const flush = () => { if (!run.length) return; const tail = []; while (run.length && !run.at(-1).trim()) tail.unshift(run.pop()); if (run.length) out.push(el(tag, {}, run.join(""))); out.push(...tail); run = []; };
+  for (const { w, kept } of words) { if (!kept || (run.length && !w.trim())) run.push(w); else { flush(); out.push(w); } }
+  flush(); return out;
+}
+const MISSING = /^(state|include|get a test|add at least)\b/i;
 function doctorResult(listing, reply) {
   const p = parseDoctor(reply);
   if (!p) return el("div", "stack", renderReply(reply), copyButton("Copy reply", reply));
-  const tested = /Inspector (scored|tested)|Inspector's test/i.test((p.confidence?.why || "") + p.source);
-  const after = ["Title", "One-line job", "Test prompt", "Keywords"].filter(k => p.fields[k]);
-  const rewritten = after.map(k => `${k}: ${p.fields[k]}`).join("\n");
+  const tested = /Inspector (scored|tested)|Inspector's test/i.test((p.confidence?.why || "") + p.source), address = listing.match(/agent1[a-z0-9]{50,70}/)?.[0];
   const list = name => { const key = Object.keys(p.lists).find(k => k.toLowerCase().startsWith(name.toLowerCase())); return key ? p.lists[key] : []; };
-  const bullets = items => el("ul", {}, items.map(i => el("li", "wrap", i)));
+  const bullets = items => el("ul", {}, items.map(i => el("li", "wrap", i.replace(/`/g, ""))));
+  const facts = listing.split("\n").filter(l => FACT.test(l)), draft = listing.split("\n").filter(l => !FACT.test(l)).join("\n").trim();
+  const title = p.fields.Title, job = p.fields["One-line job"] || "", [inTitle, newTitle] = compareWords(draft, title), [inJob, newJob] = compareWords(draft, job), was = inTitle.map((x, i) => ({ w: x.w, kept: x.kept || inJob[i].kept }));
+  const rewritten = ["Title", "One-line job", "Test prompt", "Keywords"].filter(k => p.fields[k]).map(k => `${k}: ${p.fields[k]}`).concat(facts.map(f => f.trim())).join("\n");
+  const tips = list("To rank higher"), missing = tips.filter(t => MISSING.test(t)), advice = tips.filter(t => !MISSING.test(t)), changes = list("What I changed"), each = list("Each claim"), fix = list("Claims to fix"), check = list("Check before");
   const out = el("div", "stack");
+
+  if (p.confidence) out.append(el("div", "stack tight", el("div", "row", el("h3", {}, "Can a buyer trust this listing?"), badge(`Confidence: ${p.confidence.level}`, { high: "pass", medium: "warn", low: "fail" }[p.confidence.level] ?? ""), source(tested ? "measured" : "creator")),
+    el("p", {}, p.confidence.why), tested ? null : el("p", "muted small", "Nothing below was checked against the agent itself. Include its address, test it, then run this again.")));
+
   out.append(el("div", "diff",
-    el("div", "source stack tight", el("div", "row", el("h3", {}, "Before"), badge("Your draft", "plain")), el("pre", {}, listing)),
-    el("div", "source suggested stack tight", el("div", "row", el("h3", {}, "After"), badge("AI suggestion", "warn")), el("dl", "kv", after.flatMap(k => [el("dt", {}, k), el("dd", {}, p.fields[k])])), copyButton("Copy rewritten listing", rewritten))));
-  if (p.confidence) out.append(el("div", "source stack tight " + (tested ? "verified" : ""), el("div", "row", el("h3", {}, "Is the listing accurate?"), badge(`Confidence: ${p.confidence.level}`, { high: "pass", medium: "warn", low: "fail" }[p.confidence.level] ?? ""), tested ? badge("Based on an Inspector test", "pass") : badge("No test on record", "")),
-    el("p", {}, p.confidence.why), tested ? null : el("p", "muted small", "Nothing below has been checked against the agent itself. Test the agent, then run the Listing Doctor again with its address in the listing.")));
-  const each = list("Each claim"), fix = list("Claims to fix");
-  if (each.length) out.append(el("div", "stack tight", el("h3", {}, "Claim by claim"), table({ label: "Each claim and whether it is supported", pageSize: 0, columns: [{ label: "Claim", cell: t => el("span", "wrap", t.split(": ")[0]) }, { label: "Finding", cell: t => el("span", "wrap", t.split(": ").slice(1).join(": ") || "") }, { label: "Status", cell: claimBadge }], rows: each })));
-  if (fix.length) out.append(el("div", "source stack tight", el("h3", {}, "Claims to fix or prove"), bullets(fix)));
-  const seo = list("To rank higher");
-  if (seo.length) out.append(el("div", "source suggested stack tight", el("div", "row", el("h3", {}, "To rank higher on the marketplace"), badge("AI suggestion", "warn")), bullets(seo)));
-  for (const [name, title] of [["What I changed", "What changed"], ["Check before", "Check before publishing"]]) { const items = list(name); if (items.length) out.append(el("div", "stack tight", el("h3", {}, title), bullets(items))); }
-  out.append(el("details", {}, el("summary", {}, "The Listing Doctor's full reply"), renderReply(reply)), el("div", "row", copyButton("Copy full reply", reply)));
+    el("section", "source stack tight", el("div", "row", el("h3", {}, "Your draft"), source("creator")), el("p", "prose", marked(was, "del")), facts.length ? el("p", "prose muted small", facts.join("\n")) : null),
+    el("section", "source suggested stack tight", el("div", "row", el("h3", {}, "Suggested listing"), source("model")), el("p", "lead", marked(newTitle, "ins")), job ? el("p", "prose", marked(newJob, "ins")) : null,
+      el("dl", "kv", ["Test prompt", "Keywords"].filter(k => p.fields[k]).flatMap(k => [el("dt", {}, k), el("dd", {}, p.fields[k])])), facts.length ? el("p", "prose muted small", facts.join("\n")) : null)));
+  out.append(el("p", "muted small", "Struck-out words are in your draft but not in the suggested title or description. Underlined words are new. Your price and address lines are kept as they are."));
+  out.append(el("div", "row", copyButton("Copy suggested listing", rewritten, "btn primary"), address && p.fields["Test prompt"] && !/^Offline mode/.test(p.fields["Test prompt"]) ? el("button", { class: "btn", type: "button", onclick: () => { Object.assign(drafts.inspector, { address, claim: job || title, prompt: p.fields["Test prompt"], auto: false }); ui.prefilled = address; location.hash = "#/inspector"; toast("Test filled in. Check it, then run it."); } }, "Test the agent on this") : null));
+  out.append(el("p", "muted small", "North Star does not publish listings, so there is nothing to approve or roll back here. Copy the text to your marketplace page yourself."));
+
+  if (changes.length) out.append(el("section", "stack tight", el("h3", {}, "What changed, and why"), bullets(changes)));
+  if (each.length) out.append(el("section", "stack tight", el("h3", {}, "Claim by claim"), table({ label: "Each claim and whether a test supports it", pageSize: 0, rows: each, columns: [{ label: "Claim", cell: t => el("span", "wrap", t.slice(0, claimCut(t) || undefined)) }, { label: "Evidence", cell: t => el("span", "wrap", t.slice(claimCut(t) + 2)) }, { label: "Result", cell: t => claimBadge(t.slice(claimCut(t) + 2)) }] })));
+  if (fix.length) out.append(el("section", "stack tight", el("h3", {}, "Fix or prove before you publish"), bullets(fix)));
+  if (missing.length) out.append(el("section", "stack tight", el("h3", {}, "Missing from your listing"), bullets(missing)));
+  if (check.length) out.append(el("section", "stack tight", el("h3", {}, "Rules this rewrite still breaks"), bullets(check)));
+  if (advice.length) out.append(el("section", "stack tight", el("h3", {}, "To be found more easily"), bullets(advice)));
+  out.append(el("details", {}, el("summary", {}, "The Listing Doctor's full reply"), renderReply(reply), copyButton("Copy full reply", reply)));
   return out;
 }
+/** Where the claim ends and its status begins: the server writes "claim: status (evidence)". */
+const claimCut = t => { const at = t.search(/: (verified by test|not supported by test|cannot be tested as written)/); return at < 0 ? Math.max(0, t.lastIndexOf(": ")) : at; };
+
+const versionRows = reply => reply.split("\n").map(l => l.match(/^- Version (\d+) \((.+?)\): \*\*(.*?)\*\*: ?(.*)$/)).filter(Boolean).map(([, n, at, title, job]) => ({ n: Number(n), at, title, job }));
+function openRewrite(id) {
+  const box = el("div", "stack", skeleton(true));
+  drawer("Rewrite", box);
+  load("/api/executions/" + encodeURIComponent(id), 0).then(({ value, error }) => {
+    if (error) return box.replaceChildren(errorState(error));
+    const x = value.execution;
+    box.replaceChildren(el("p", "muted small", when(x.created_at)), x.result ? doctorResult(x.input || x.summary || "", x.result) : failed({ reply: x.error || "This run gave no result." }));
+  });
+}
 export function doctor({ parts, rerender }) {
-  const tab = parts[1] || "", d = drafts.doctor;
-  const body = el("div", "stack");
-  body.append(tabs("doctor", [["", "Optimize a listing"], ["history", "History"]], tab));
-  const base = { title: "Listing Doctor", lede: "Rewrite a listing so buyers understand it, and see which claims a test supports.", crumbs: [], body };
+  const tab = parts[1] || "", d = drafts.doctor, body = el("div", "stack");
+  body.append(tabs("doctor", [["", "Improve a listing"], ["history", "History"]], tab));
+  const base = { title: "Listing Doctor", lede: "Rewrite a listing so buyers understand it, and see which of its claims a test supports.", crumbs: [], body };
   if (tab === "history") {
-    body.append(el("p", "muted", "Rewrites from this browser session. The Listing Doctor also keeps numbered versions per listing on the server."));
-    body.append(doctorRuns.length ? table({ label: "Rewrites in this session", pageSize: 10, columns: [
-      { label: "When", cell: r => when(r.at) }, { label: "Draft", cell: r => el("span", "wrap", r.listing.slice(0, 120)) },
-      { label: "Result", cell: r => el("button", { class: "link", type: "button", onclick: () => modal("Rewrite, " + when(r.at), doctorResult(r.listing, r.reply)) }, "Open") }], rows: [...doctorRuns].reverse() })
-      : emptyState("No rewrites in this session", "Optimize a listing and it is kept here until you close the tab.", linkButton("Optimize a listing", "#/doctor", "primary")));
-    const addr = el("input", { placeholder: "agent1q… (optional)", autocomplete: "off", spellcheck: false });
-    const out = el("div");
-    body.append(card("Versions saved on the server", el("p", "muted small", "Asks the Listing Doctor for the earlier rewrites it has stored for you. Add the agent's address if the listing included one."),
-      el("div", "toolbar", field("Agent address", addr, { cls: "search" }), el("button", { class: "btn", type: "button", disabled: !can("agent:ask"), onclick: async e => { e.target.disabled = true; out.replaceChildren(skeleton()); const a = await api.ask("doctor", ("versions " + addr.value.trim()).trim()); e.target.disabled = false; out.replaceChildren(a.ok ? renderReply(a.reply) : failed(a)); } }, "Load saved versions")), out));
+    const ex = need("/api/executions"), rows = (ex?.value?.executions || []).filter(x => /doctor/.test(x.agent) && !/^\s*versions?\b/i.test(x.summary || ""));
+    body.append(el("section", "stack", el("h2", {}, "Past rewrites"), ex?.error ? errorState(ex.error, rerender) : !ex ? skeleton() : rows.length ? table({ label: "Past rewrites", pageSize: 10, rows, columns: [
+      { label: "When", cell: x => when(x.created_at) }, { label: "Draft", cell: x => el("span", "wrap", (x.summary || "").slice(0, 120)) }, { label: "Status", cell: x => stateBadge(x.state) },
+      { label: "Result", cell: x => el("button", { class: "link", type: "button", "aria-label": `Open the rewrite from ${when(x.created_at)}`, onclick: () => openRewrite(x.id) }, "Open") }] })
+      : emptyState("No rewrites yet", "Each listing you send to the Listing Doctor is kept here with its result.", linkButton("Improve a listing", "#/doctor", "primary"))));
+    const addr = el("input", { placeholder: "agent1q… (optional)", autocomplete: "off", spellcheck: false }), out = el("div");
+    body.append(card("Versions of one listing", el("p", "muted", "The Listing Doctor numbers every rewrite of the same listing. Give the agent's address if the draft included one."),
+      el("form", { class: "toolbar", novalidate: true, onsubmit: async e => {
+        e.preventDefault(); const go = e.target.querySelector("button"); go.disabled = true; out.replaceChildren(skeleton());
+        const a = await api.ask("doctor", ("versions " + addr.value.trim()).trim()); go.disabled = false;
+        const found = a.ok ? versionRows(a.reply) : [];
+        out.replaceChildren(!a.ok ? failed(a) : found.length ? table({ label: "Saved versions", pageSize: 10, rows: found.reverse(), columns: [{ label: "Version", num: true, cell: v => v.n }, { label: "Title", cell: v => el("b", {}, v.title) }, { label: "Description", cell: v => el("span", "wrap", v.job) }, { label: "Saved (UTC)", cell: v => v.at }, { label: "Copy", cell: v => copyButton("Copy", `Title: ${v.title}\nOne-line job: ${v.job}`) }] }) : renderReply(a.reply));
+      } }, field("Agent address", addr, { cls: "search" }), el("button", { class: "btn", type: "submit", disabled: !can("agent:ask") }, "Show versions")), out));
     return base;
   }
-  const listing = bind(d, "listing", el("textarea", { name: "listing", required: true, rows: 9, maxLength: 5000, placeholder: "Paste the title, description, price and test prompt you plan to publish." }));
+  const listing = bind(d, "listing", el("textarea", { name: "listing", required: true, rows: 11, maxLength: 5000, placeholder: "Paste the title, description, price and test prompt you plan to publish." }));
   listing.value = d.listing;
-  const form = el("form", { class: "card stack", novalidate: true, "aria-label": "Optimize a listing" }, el("h2", {}, "Your draft listing"),
+  const spot = el("ul", "checks"), look = () => { const t = listing.value; spot.replaceChildren(...[["Agent address", /agent1[a-z0-9]{50,70}/.test(t)], ["Price", /\d+\s*credits?|\bprice\b|\bfree\b/i.test(t)], ["A test prompt", /prompt|example|try/i.test(t)]].map(([name, has]) => el("li", has ? "has" : "", `${name}: ${has ? "found" : "not found"}`))); };
+  listing.addEventListener("input", look); look();
+  const form = el("form", { class: "card stack", novalidate: true, "aria-label": "Improve a listing" }, el("h2", {}, "Your draft"),
     samples(store.data.samples?.doctor ? [["An over-sold listing", () => { d.listing = store.data.samples.doctor; rerender(); }]] : []),
-    field("Listing text", listing, { hint: "Include your agent's address and its latest test result is used to judge your claims." }),
-    can("agent:ask") ? null : noAsk(), el("div", "row", submitButton("doctor", "Rewrite my listing", "Rewriting")));
-  form.addEventListener("submit", async e => { e.preventDefault(); if (store.runs.doctor?.busy || !validate(form)) return; const text = d.listing.trim(); const a = await runTool("doctor", text, { listing: text }); if (a.ok) doctorRuns.push({ at: new Date().toISOString(), listing: text, reply: a.reply }); });
-  const run = store.runs.doctor, result = el("section", { class: "card stack", "aria-label": "Rewritten listing" }, el("h2", {}, "Result"));
-  if (!run) result.append(el("p", "muted", "The rewritten listing appears here beside your draft, with each claim marked as supported by a test, unsupported, or not testable."));
+    field("Listing text", listing, { hint: "With your agent's address in it, its latest test result is used to judge your claims." }), el("div", "stack tight", el("h3", {}, "Worth including"), spot),
+    can("agent:ask") ? null : noAsk(), el("div", "row", submitButton("doctor", "Improve my listing", "Rewriting")));
+  form.addEventListener("submit", e => { e.preventDefault(); if (store.runs.doctor?.busy || !validate(form)) return; const text = d.listing.trim(); runTool("doctor", text, { listing: text }); });
+  const run = store.runs.doctor, result = el("section", { class: "card stack", "aria-label": "Suggested listing" }, el("h2", {}, "Result"));
+  if (!run) result.append(el("p", "muted", "The suggested listing appears here beside your draft, with every change marked and each claim checked against the agent's latest test."));
   else if (run.busy) result.append(progress("Reading your listing and checking its claims.", run.started), stopButton(run) || "");
   else if (!run.answer.ok) result.append(failed(run.answer));
   else result.append(doctorResult(run.input.listing, run.answer.reply), el("p", "muted small", `Finished in ${secs(run.answer.seconds)}.`));

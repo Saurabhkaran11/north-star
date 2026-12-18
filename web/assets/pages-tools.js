@@ -2,9 +2,9 @@
 import {
   el, store, need, runTool, act, confirmDialog, session, api, agents, agentName, can, BANDS, when, secs,
   badge, evidence, table, emptyState, errorState, skeleton, card, linkButton, field, validate,
-  copyButton, renderReply, progress, modal, toast, download, csv,
+  num, plural, ago, WEIGHTS, PART_LABELS, scoreLine, source, copyButton, renderReply, progress, modal, toast, download, csv,
 } from "./core.js";
-import { exportButtons, historyTable } from "./pages-agents.js";
+import { exportButtons, historyTable, change } from "./pages-agents.js";
 
 export const drafts = {
   inspector: { address: "", claim: "", prompt: "", runs: 2, cases: 2, auto: false },
@@ -15,7 +15,7 @@ export const drafts = {
 for (const [tool, saved] of Object.entries(session.kept("northstar-drafts") || {})) if (drafts[tool]) Object.assign(drafts[tool], saved);
 addEventListener("pagehide", () => session.keep("northstar-drafts", drafts));
 const doctorRuns = [];   // this browser session only
-const ui = { histQ: "", prefilled: "" };
+const ui = { histQ: "", prefilled: "", cmp: "", cmpA: "", cmpB: "", linked: "" };
 export const tabs = (base, items, current) => el("nav", { class: "tabs", "aria-label": "Sections of this workspace" }, items.map(([key, label]) => el("a", { href: `#/${base}${key ? "/" + key : ""}`, "aria-current": key === current ? "page" : null }, label)));
 export const bind = (draft, key, control) => { control.addEventListener("input", () => { draft[key] = control.type === "checkbox" ? control.checked : control.value; }); return control; };
 export const noAsk = () => el("p", { class: "banner", role: "note" }, "Your role can view results but cannot run this tool. Ask an administrator for an operator key.");
@@ -60,10 +60,11 @@ export function inspector({ parts, query, rerender }) {
   const wanted = query.get("address");
   if (wanted && wanted !== ui.prefilled) { ui.prefilled = wanted; d.address = wanted; const a = agents().find(x => x.address === wanted); if (a && !d.claim) d.claim = a.capability || a.card?.claim || ""; if (a?.card && !d.prompt) d.prompt = a.card.test_prompt || ""; }
   const body = el("div", "stack");
-  body.append(tabs("inspector", [["", "New evaluation"], ["history", "History"], ["suites", "Saved suites"], ["method", "Scoring method"]], tab));
-  const base = { title: "Inspector", lede: "Send an agent a test message and score what comes back. Every point is traceable to a measurement.", crumbs: [], body };
+  body.append(tabs("inspector", [["", "New evaluation"], ["history", "History"], ["compare", "Compare tests"], ["suites", "Saved suites"], ["method", "Scoring method"]], tab));
+  const base = { title: "Inspector", lede: "Send an agent a test message and score what comes back, with the evidence behind every point.", crumbs: [], body };
 
   if (tab === "method") { body.append(method()); return base; }
+  if (tab === "compare") { body.append(compareTests(query, rerender)); return base; }
   if (tab === "history") {
     const hist = need("/api/history");
     const all = Object.values(hist?.value?.history || {}).flat().sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
@@ -100,40 +101,99 @@ export function inspector({ parts, query, rerender }) {
   auto.addEventListener("change", rerender);
   const runs = bind(d, "runs", el("select", {}, [1, 2, 3, 4, 5].map(n => el("option", { value: n, selected: Number(d.runs) === n }, String(n)))));
   const cases = bind(d, "cases", el("select", { disabled: !d.auto }, [1, 2, 3].map(n => el("option", { value: n, selected: Number(d.cases) === n }, String(n)))));
+  const known = agents(), saved = suites(), total = () => (d.auto ? Number(d.runs) + Number(d.cases) - 1 : Number(d.runs));
+  const sends = el("p", { class: "muted small", role: "status" }), say = () => { sends.textContent = `This sends ${plural(total(), "message")} to the agent${d.auto ? `: the first ${d.runs === 1 || d.runs === "1" ? "once" : d.runs + " times"}, any others once` : ""}.`; };
+  for (const c of [runs, cases]) c.addEventListener("input", say); say();
+  const choose = (label, items, on) => field(label, el("select", { onchange: e => { const item = items[e.target.value]; if (item) on(item); rerender(); } }, el("option", { value: "" }, "Choose one"), items.map((i, n) => el("option", { value: n }, i.name))));
+  const pickers = [known.length ? choose("Known agent", known, a => Object.assign(d, { address: a.address, claim: a.capability || a.card?.claim || "", prompt: a.card?.test_prompt || d.prompt })) : null,
+    saved.length ? choose("Saved suite", saved, x => Object.assign(d, { claim: x.claim, prompt: x.prompt, runs: x.runs, cases: x.cases, auto: x.auto })) : null].filter(Boolean);
   const form = el("form", { class: "card stack", novalidate: true, "aria-label": "New evaluation" },
-    el("h2", {}, "Start an evaluation"),
-    samples((store.data.samples?.inspector || []).map(s => [`${s.label} (${s.hint})`, () => { Object.assign(d, { address: s.address, claim: s.claim, prompt: s.prompt, auto: false }); rerender(); }])),
-    field("Agent address", address), field("What the listing claims", claim),
-    field("Test message", prompt, { hint: "Sent exactly as written, once per run." }),
+    el("h2", {}, "Set up the test"),
+    samples((store.data.samples?.inspector || []).map(x => [`${x.label} (${x.hint})`, () => { Object.assign(d, { address: x.address, claim: x.claim, prompt: x.prompt, auto: false }); rerender(); }])),
+    pickers.length ? el("div", "inline-fields", pickers) : null,
+    field("Agent address", address), field("What the listing claims", claim, { hint: "The reply is judged against this." }),
+    el("hr", "rule"),
     el("label", "check", auto, el("span", {}, "Let the Inspector write the test messages from the claim")),
-    el("div", "inline-fields", field("Runs of each message", runs, { hint: "2 or more measures consistency." }), field("Messages to write", cases, { hint: "Only when the Inspector writes them." })),
+    d.auto ? field("Messages to write", cases) : field("Test message", prompt, { hint: "Sent exactly as written." }),
+    field(d.auto ? "Times to send the first message" : "Times to send it", runs, { hint: "Two or more are needed to measure consistency." }), sends,
     can("agent:ask") ? null : noAsk(),
     el("div", "row", submitButton("inspector", "Run evaluation", "Evaluating"),
-      el("button", { class: "btn", type: "button", onclick: async () => { const name = await askName(); if (!name) return; localStorage.setItem(SUITES, JSON.stringify([...suites().filter(s => s.name !== name), { name, claim: d.claim, prompt: d.prompt, runs: d.runs, cases: d.cases, auto: d.auto }])); toast(`Saved "${name}"`); } }, "Save as suite")));
+      el("button", { class: "btn", type: "button", onclick: async () => { const name = await askName(); if (!name) return; localStorage.setItem(SUITES, JSON.stringify([...suites().filter(x => x.name !== name), { name, claim: d.claim, prompt: d.prompt, runs: d.runs, cases: d.cases, auto: d.auto }])); toast(`Saved "${name}"`); rerender(); } }, "Save as suite")));
   form.addEventListener("submit", e => { e.preventDefault(); if (store.runs.inspector?.busy || !validate(form)) return; runTool("inspector", inspectorMessage(d), { ...d, address: d.address.trim() }); });
 
   const run = store.runs.inspector, result = el("section", { class: "card stack", "aria-label": "Evaluation result" });
   result.append(el("h2", {}, "Result"));
-  if (!run) result.append(el("p", "muted", "The scorecard appears here with the evidence behind every point. A test takes a few seconds for a fast agent and up to two minutes for one that never answers."));
+  if (!run) result.replaceChildren(...beforeFirst());
   else if (run.busy) result.append(progress(`Sending the test ${run.input.runs > 1 ? run.input.runs + " times" : "once"} and timing each reply.`, run.started), stopButton(run) || "", el("p", "muted small", "You can leave or reload this page. The test carries on."));
   else if (!run.answer.ok) result.append(failed(run.answer));
   else {
     const c = run.view?.scorecard;
-    if (c) result.append(el("div", "stack fresh", evidence(c)), exportButtons({ name: agentName(c.address) }, c), el("a", { class: "link", href: "#/agents/" + c.address }, "Open this agent's profile and history"));
+    if (c) result.append(sinceLast(c), el("div", "stack fresh", evidence(c)), exportButtons({ name: agentName(c.address) }, c), el("a", { class: "link", href: "#/agents/" + c.address }, "Open this agent's profile and history"));
     else result.append(renderReply(run.answer.reply));
     result.append(el("p", "muted small", `Finished in ${secs(run.answer.seconds)}.`));
   }
   body.append(el("div", "grid split", form, result));
   return base;
 }
+const pastTests = address => need("/api/history")?.value?.history?.[address] || [];
+const testLink = (a, b) => `#/inspector/compare?agent=${encodeURIComponent(a.address)}&a=${encodeURIComponent(a.created_at)}&b=${encodeURIComponent(b.created_at)}`;
+/** The result panel before anything has run here: what will appear, and the newest tests on record. */
+function beforeFirst() {
+  const newest = Object.values(need("/api/history")?.value?.history || {}).flatMap(list => list.map((c, i) => ({ c, before: list[i + 1] }))).sort((x, y) => (x.c.created_at < y.c.created_at ? 1 : -1)).slice(0, 6);
+  return [el("h2", {}, "Result"), el("p", "muted", "The scorecard appears here with the evidence behind every point. A quick agent takes seconds. One that never answers takes as long as the time limit on each message."),
+    newest.length ? el("div", "stack tight", el("h3", {}, "Newest tests on record"), table({ label: "Newest tests on record", pageSize: 0, rows: newest, columns: [
+      { label: "Agent", cell: t => el("a", { class: "title", href: "#/agents/" + t.c.address }, agentName(t.c.address)) }, { label: "Score", cell: t => scoreLine(t.c) }, { label: "Since the test before", cell: t => (t.before ? el("a", { class: "bare", href: testLink(t.before, t.c) }, change(t.c, t.before)) : change(t.c)) },
+      { label: "Tested", cell: t => el("time", { dateTime: t.c.created_at, title: when(t.c.created_at) }, ago(t.c.created_at)) }] })) : null].filter(Boolean);
+}
+function sinceLast(c) {
+  const list = pastTests(c.address), before = list[list.findIndex(o => o.created_at === c.created_at) + 1];
+  return before && list.some(o => o.created_at === c.created_at) ? el("div", "row", el("span", {}, "Since its test before this one:"), change(c, before), el("a", { class: "link", href: testLink(before, c) }, "Compare the two")) : "";
+}
+/** Two tests of one agent, part by part, with what got worse called out. */
+function compareTests(query, rerender) {
+  const hist = need("/api/history");
+  if (hist?.error) return errorState(hist.error, rerender);
+  if (!hist) return skeleton(true);
+  const able = Object.entries(hist.value.history || {}).filter(([, list]) => list.length > 1);
+  if (!able.length) return emptyState("No agent has been tested twice yet", "Test the same agent again and you can see here what got better, what got worse, and by how much.", linkButton("Run a test", "#/inspector", "primary"));
+  if (location.hash !== ui.linked) { ui.linked = location.hash; if (query.get("agent")) Object.assign(ui, { cmp: query.get("agent"), cmpA: query.get("a") || "", cmpB: query.get("b") || "" }); }
+  const list = (able.find(([address]) => address === ui.cmp) || able[0])[1], address = list[0].address;
+  const b = list.find(c => c.created_at === ui.cmpB) || list[0], a = list.find(c => c.created_at === ui.cmpA && c !== b) || list.find(c => c !== b);
+  const pickTest = (label, now, key) => field(label, el("select", { id: "cmp-" + key, onchange: e => { ui.cmpA = a.created_at; ui.cmpB = b.created_at; ui[key] = e.target.value; rerender(); } }, list.map((c, i) => el("option", { value: c.created_at, selected: c === now }, `${when(c.created_at)}, scored ${Math.round(c.total)}${i ? "" : " (newest)"}`))), { cls: "wide" });
+  const move = (x, y, unit = "", low = false, digits = 0) => {
+    if (x == null || y == null) return el("span", "muted", x === y ? "Same" : "Not comparable");
+    const by = y - x; if (Math.abs(by) < (digits ? .05 : .5)) return el("span", "muted", "Same");
+    const better = low ? by < 0 : by > 0, size = num(Math.abs(by), digits) + unit;
+    return badge(`${better ? "Better" : "Worse"} by ${size}`, better ? "pass" : "fail");
+  };
+  const part = (c, k) => (k === "quality" && c.graded === false ? null : c.parts[k]), show = (c, k) => (part(c, k) == null ? "not graded" : `${num(c.parts[k], c.parts[k] % 1 ? 1 : 0)} of ${WEIGHTS[k]}`);
+  const both = a.graded !== false && b.graded !== false;
+  const rows = [["Score", scoreLine(a), scoreLine(b), both ? move(a.total, b.total) : el("span", "muted", "Not comparable")],
+    ...Object.keys(WEIGHTS).map(k => [PART_LABELS[k], show(a, k), show(b, k), move(part(a, k), part(b, k))]),
+    ["Replies", `${a.replies} of ${a.runs}`, `${b.replies} of ${b.runs}`, move(100 * a.replies / a.runs, 100 * b.replies / b.runs, " points")],
+    ["Median reply", a.median_latency_s == null ? "No reply" : secs(a.median_latency_s), b.median_latency_s == null ? "No reply" : secs(b.median_latency_s), move(a.median_latency_s, b.median_latency_s, "s", true, 1)],
+    ["Why", el("span", "wrap", a.reason), el("span", "wrap", b.reason), ""],
+    ["Test message", el("span", "wrap", a.test_prompt || "Written by the Inspector"), el("span", "wrap", b.test_prompt || "Written by the Inspector"), a.test_prompt === b.test_prompt ? el("span", "muted", "Same") : "Different"],
+    ["Claim", el("span", "wrap", a.claim), el("span", "wrap", b.claim), a.claim === b.claim ? el("span", "muted", "Same") : "Different"]];
+  const worse = Object.keys(WEIGHTS).filter(k => part(a, k) != null && part(b, k) != null && part(b, k) - part(a, k) <= -.5), same = a.test_prompt === b.test_prompt && a.claim === b.claim && a.runs === b.runs;
+  const later = b.created_at > a.created_at;
+  return el("div", "stack",
+    el("div", "toolbar", field("Agent", el("select", { id: "cmp-agent", onchange: e => { Object.assign(ui, { cmp: e.target.value, cmpA: "", cmpB: "" }); rerender(); } }, able.map(([x, l]) => el("option", { value: x, selected: x === address }, `${agentName(x)}, ${l.length} tests`)))), pickTest("First test", a, "cmpA"), pickTest("Second test", b, "cmpB")),
+    later ? el("p", worse.length ? "note-warn" : "note-ok", worse.length ? `Regression in ${worse.map(k => PART_LABELS[k].toLowerCase()).join(" and ")}. The second test lost points the first one had.` : "No regression. Nothing the first test earned was lost in the second.") : el("p", "note-warn", "The second test is older than the first, so better and worse read backwards in time."),
+    el("div", { class: "table-wrap", tabIndex: 0, role: "region", "aria-label": "Two tests compared" }, el("table", "compare", el("caption", "sr", `Two tests of ${agentName(address)}`), el("thead", {}, el("tr", {}, ["Measure", when(a.created_at), when(b.created_at), "Change"].map((h, i) => el("th", { scope: "col" }, i ? h : el("span", "sr", h))))),
+      el("tbody", {}, rows.map(([label, ...cells]) => el("tr", {}, el("th", { scope: "row" }, label), cells.map(c => el("td", {}, c))))))),
+    el("p", "muted small", same ? "Both tests sent the same message the same number of times, against the same claim." : "These tests were set up differently, so part of the change may come from the test and not the agent."),
+    el("div", "row", linkButton("Open the agent", "#/agents/" + address), linkButton("Test it again", "#/inspector?address=" + address)));
+}
 function method() {
   return el("div", "stack",
-    card("How the 100 points are split", el("p", "muted", "Three parts are measured by code. Quality is four yes-or-no questions answered by a language model, and it only counts when the reply does the task."),
-      el("div", "rubric", el("span", "bar"), el("span", "bar"), el("span", "bar"), el("span", "bar"),
-        el("div", {}, el("strong", {}, "30"), el("h3", {}, "Answers at all"), el("p", {}, "15 points for each of the two test messages it replies to within a minute.")),
-        el("div", {}, el("strong", {}, "15"), el("h3", {}, "Speed"), el("p", {}, "Full marks at 5 seconds or less, sliding to none at 60.")),
-        el("div", {}, el("strong", {}, "40"), el("h3", {}, "Quality"), el("p", {}, "Does the task asked (16). Delivers what the listing claims (12). Has real content, not filler (6). No error message (6).")),
-        el("div", {}, el("strong", {}, "15"), el("h3", {}, "Consistency"), el("p", {}, "Both replies come back in the same format and at a similar length.")))),
+    card("How the 100 points are split", el("div", "row", source("measured"), source("model")), el("p", "muted", "Code measures 60 of the points. A language model judges the other 40, always hatched, with four yes-or-no questions about each reply it grades."),
+      el("div", "rubric", el("span", "bar"), el("span", "bar"), el("span", "bar hatch"), el("span", "bar"),
+        el("div", {}, el("strong", {}, "30"), el("h3", {}, "Answers at all"), el("p", {}, "The share of test messages that got a reply in time. One of two answered earns 15.")),
+        el("div", {}, el("strong", {}, "15"), el("h3", {}, "Speed"), el("p", {}, "Full marks for a median reply of 5 seconds or less, sliding to none at 60.")),
+        el("div", {}, el("strong", {}, "40"), el("h3", {}, "Quality"), el("p", {}, "Does the task (16). Delivers the claim (12). Has real content (6). Shows no error (6). If it does not do the task, the rest count for nothing.")),
+        el("div", {}, el("strong", {}, "15"), el("h3", {}, "Consistency"), el("p", {}, "Two replies to the same message mean the same (9), with a similar format and length (6). With only one reply there is nothing to compare, so it earns none."))),
+      el("p", {}, el("b", {}, "One limit: "), "if a graded reply does not deliver what the listing claims, the total is held at 69 however fast and tidy the agent is.")),
     card("Verdicts", el("ul", "bands", BANDS.map(b => el("li", b.key, el("b", {}, b.min === 70 ? "70 to 100" : b.min === 40 ? "40 to 69" : "0 to 39"), b.label))),
       el("p", "muted", "An agent is shown as Verified when a fully graded test scored 70 or more. If the grader could not run, the score is out of 60 and marked \"quality not graded\" instead of showing a zero.")));
 }

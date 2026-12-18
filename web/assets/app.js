@@ -78,10 +78,11 @@ function signIn() {
 }
 
 // ---- page rendering ----
-function render() {
+/** New data must not disturb someone typing, so it waits. `asked` is a redraw the reader's own action needs. */
+function render(asked = false) {
   const r = route(), sig = location.hash;
   const moved = sig !== lastRoute;
-  if (!moved) {
+  if (!moved && !asked) {
     const a = document.activeElement;
     if (a && main.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(radio|checkbox)$/.test(a.type)) { dirty = true; return; }
   }
@@ -98,7 +99,7 @@ function render() {
   if (!page) { location.replace("#/overview"); return; }
   const view = page.sub && r.parts[1] ? page.sub : page.view;
   let out;
-  try { out = view({ parts: r.parts, query: r.query, rerender: render }); }
+  try { out = view({ parts: r.parts, query: r.query, rerender: () => render(true) }); }
   catch (e) { console.error(e); out = { title: page.label, crumbs: [], body: errorState(new Error("This page hit an error while drawing. Reload to try again.")) }; }
   const focus = moved ? null : focusKey();
   const y = scrollY;
@@ -286,8 +287,8 @@ document.addEventListener("keydown", e => {
 document.querySelector(".skip").addEventListener("click", e => { e.preventDefault(); main.focus(); });
 
 // ---- start: draw, then poll only while the tab is visible ----
-subscribe(render);
-addEventListener("hashchange", render);
+subscribe(() => render());
+addEventListener("hashchange", () => render());
 render();
 refresh().then(restoreRuns);
 setInterval(() => { if (!document.hidden) refresh(); }, 8000);

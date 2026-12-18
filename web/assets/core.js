@@ -5,9 +5,9 @@
 export const WEIGHTS = { answers: 30, speed: 15, quality: 40, consistency: 15 };
 export const PART_LABELS = { answers: "Answers at all", speed: "Speed", quality: "Quality", consistency: "Consistency" };
 export const PART_HELP = {
-  answers: "The share of test messages answered within the time limit.",
+  answers: "The share of test messages that got a reply within the time limit.",
   speed: "Full marks at a median reply of 5 seconds or less, none at 60.",
-  quality: "A language model answers four yes-or-no questions about each reply.",
+  quality: "A language model answers four yes-or-no questions about each reply it grades.",
   consistency: "Repeat replies come back in the same format, at a similar length, meaning the same.",
 };
 export const BANDS = [
@@ -302,6 +302,16 @@ export function breakdown(card) {
   }
   return box;
 }
+/** Where the points went: one line for each part that is not full, from the recorded numbers. */
+export function losses(card) {
+  const lost = key => WEIGHTS[key] - card.parts[key], out = [], missed = card.runs - card.replies;
+  const add = (key, text) => { if (lost(key) >= .5) out.push({ key, by: lost(key), text }); };
+  add("answers", missed === card.runs ? "No test message got a reply within the time limit." : `${missed} of ${plural(card.runs, "message")} got no reply within the time limit.`);
+  add("speed", card.replies ? `The median reply took ${secs(card.median_latency_s)}. Full marks need 5 seconds or less.` : "There was no reply to time.");
+  if (card.graded !== false) add("quality", !card.replies ? "There was no reply to judge." : card.parts.quality < .5 ? "The grader found that the reply does not do the task it was sent, so nothing else about its quality counts." : "At least one quality check failed: doing the task, matching the claim, having real content, or being free of errors.");
+  add("consistency", card.replies < 2 ? "Comparing replies needs at least two to the same message." : card.parts.consistency < .5 ? "There were no two replies to the same message to compare." : `Repeat replies differed in ${card.semantic_checked ? "format, length or meaning" : "format or length"}.`);
+  return out;
+}
 /** Everything a score rests on: the reason, what was claimed, what was sent, each test case. */
 export function evidence(card) {
   const b = band(card.total);
@@ -311,6 +321,8 @@ export function evidence(card) {
       el("span", "muted small", `Tested ${when(card.created_at)}. ${card.median_latency_s == null ? "No reply" : `Median reply ${secs(card.median_latency_s)}`}.`))));
   box.append(el("p", {}, el("b", {}, "Why this score: "), card.reason || "No reason was recorded."));
   box.append(breakdown(card));
+  const lost = losses(card);
+  if (lost.length) box.append(el("div", "stack tight", el("h3", {}, "What cost it points"), el("ul", "lost", lost.map(l => el("li", {}, el("b", {}, `${PART_LABELS[l.key]}, ${num(l.by, l.by % 1 ? 1 : 0)} lost`), el("span", {}, l.text))))));
   const facts = el("dl", "kv");
   facts.append(el("dt", {}, "Listing claims"), el("dd", {}, el("q", {}, card.claim || "nothing stated")));
   facts.append(el("dt", {}, "Test message"), el("dd", {}, el("q", {}, card.test_prompt || "written by the Inspector from the claim")));

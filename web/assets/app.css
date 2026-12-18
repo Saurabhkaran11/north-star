@@ -1,6 +1,9 @@
 /* The workspace: shell, layout and the components only it uses. Tokens, type, buttons, badges,
    scores, receipts, the execution graph and code blocks are in base.css. */
 
+/* The top bar is sticky: whatever gets focus must not stop underneath it. */
+html { scroll-padding: 4.5rem 0 1.5rem; }
+
 /* ---- shell ---- */
 .shell { --side-w: 15.5rem; display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); min-height: 100vh; }
 .shell.collapsed { --side-w: 3.75rem; }
@@ -174,7 +177,7 @@ details > summary { cursor: pointer; font-weight: 550; min-height: 1.5rem; } det
 @media (max-width: 64rem) { .market { grid-template-columns: minmax(0, 1fr); } .rail-body { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); } }
 @media (max-width: 72rem) { .grid.split, .grid.wide-left, .grid.job, .grid.docs { grid-template-columns: minmax(0, 1fr); }
   .searchbtn { min-width: 0; width: 2.25rem; justify-content: center; border: 0; background: none; padding: 0; margin: 0; } .searchbtn:hover { background: var(--sunken); } .searchbtn .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .searchbtn kbd { display: none; }
-  .metrics { grid-template-columns: minmax(0, 1fr); } .metric-group { grid-column: auto; border-left: 0; margin: 0; } .metric-group + .metric-group { border-top: 1px solid var(--line); } .metric-group dl { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); } }
+  .metrics { grid-template-columns: minmax(0, 1fr); } .metric-group { grid-column: auto; border-left: 0; margin: 0; } .metric-group + .metric-group { border-top: 1px solid var(--line); } .metric-group dl { grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); } }
 @media (max-width: 52rem) {
   .shell, .shell.collapsed { grid-template-columns: minmax(0, 1fr); --side-w: 17rem; }
   .side { position: fixed; z-index: 50; left: 0; top: 0; width: var(--side-w); height: 100dvh; translate: -100% 0; visibility: hidden; } .shell.nav-open .side { translate: 0 0; visibility: visible; } .shell.nav-open::after { content: ""; position: fixed; inset: 0; background: var(--scrim); z-index: 40; }
@@ -197,5 +200,7 @@ details > summary { cursor: pointer; font-weight: 550; min-height: 1.5rem; } det
   .arrive { animation: rise .2s var(--ease); }
   @media (max-width: 52rem) { .side { transition: translate .2s var(--ease), visibility .2s; } }
 }
+/* At this width the bar has no room for the page's name, and the heading below says it. */
+@media (max-width: 23rem) { .topbar > nav { visibility: hidden; } }
 @media print { .side, .topbar, .toasts, .no-print, .foot { display: none !important; } .shell { display: block; } .content { padding: 0; max-width: none; } .card, .table-wrap { border-color: #999; } }
 @media (forced-colors: active) { .part i, .bar i, .spend i, .times i, .legend i { forced-color-adjust: none; } .side nav a[aria-current="page"], .tabs a[aria-current="page"] { outline: 1px solid; } }

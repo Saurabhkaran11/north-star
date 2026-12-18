@@ -359,6 +359,8 @@ export function agentCard(a, { href, extra, level = "h3" } = {}) {
 export function table({ label, columns, rows, pageSize = 10, sortBy = null, sortDir = "desc", empty = "Nothing to show." }) {
   const state = { page: 0, sortBy, sortDir };
   const wrap = el("div", { class: "table-wrap", tabIndex: 0, role: "region", "aria-label": label }); // focusable, so it can be scrolled from the keyboard
+  // Browsers count a link with a few pixels showing as visible and leave it there, so ask.
+  wrap.addEventListener("focusin", e => { if (e.target !== wrap) e.target.scrollIntoView({ block: "nearest", inline: "nearest" }); });
   const refocus = i => { const b = wrap.querySelectorAll(".pager button"); (b[i] && !b[i].disabled ? b[i] : b[1 - i])?.focus(); };
   function draw() {
     let data = [...rows];

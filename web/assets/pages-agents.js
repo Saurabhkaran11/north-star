@@ -45,7 +45,7 @@ export function overview({ rerender }) {
   body.append(metrics([
     { title: "Agents now", items: [
       { label: "Known", value: num(all.length), href: "#/agents", help: "Every agent that has been tested or is listed for hire." },
-      { label: "Answering", value: num(answering.length), unit: ` of ${tested.length} tested`, href: "#/agents", help: "Agents that replied to at least one message in their latest test. Agents are not pinged between tests." },
+      { label: "Answering", value: num(answering.length), unit: ` of ${tested.length}`, href: "#/agents", help: "Of the agents that have been tested, those that replied to at least one message in their latest test. Agents are not pinged between tests." },
       { label: "Mean score", value: graded.length ? num(mean(graded.map(a => a.card.total))) : "n/a", unit: graded.length ? " /100" : "", href: "#/inspector/method", help: "The mean of each agent's latest fully graded score." }] },
     { title: "Executions in this period", items: [
       { label: "Active", value: ex ? num(active) : wait, href: "#/broker/executions?state=active", help: "Running now, or a plan waiting for your approval." },
@@ -60,8 +60,9 @@ export function overview({ rerender }) {
       el("div", "row", linkButton("Test an agent", "#/inspector", "primary"), linkButton("Hire for a job", "#/broker"))));
     return base;
   }
-  const latest = runs.slice(0, 60).reverse().map(x => ({ title: `${toolName(x.agent)}, ${when(x.created_at)}`, seconds: took(x), tone: toneOf(x), outcome: stateName(x.state).toLowerCase(), href: runHref(x) }));
-  const latestCard = card("Latest runs", el("p", "muted small", `One bar for each of the last ${plural(latest.length, "run")}. Its height is how long the run took. Choose a bar to open it.`), ex ? runChart(latest, { label: "Latest runs and how long each took" }) : skeleton(true));
+  // A run nobody approved "took" as long as the wait, which would flatten every other bar.
+  const latest = runs.filter(x => ["succeeded", "failed"].includes(x.state)).slice(0, 60).reverse().map(x => ({ title: `${toolName(x.agent)}, ${when(x.created_at)}`, seconds: took(x), tone: toneOf(x), outcome: stateName(x.state).toLowerCase(), href: runHref(x) }));
+  const latestCard = card("Latest runs", el("p", "muted small", `One bar for each of the last ${plural(latest.length, "run")} that finished. Its height is how long the run took. Choose a bar to open it.`), ex ? runChart(latest, { label: "Latest runs and how long each took" }) : skeleton(true));
 
   const health = [...all].sort((a, b) => (a.card ? a.card.total : 1000) - (b.card ? b.card.total : 1000));
   body.append(el("div", "grid wide-left", el("div", "stack", latestCard,

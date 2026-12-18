@@ -35,9 +35,11 @@ system before it; `docs/BEFORE_AFTER.md` maps each audit finding to its fix and 
 | Cross-cutting | `security.py`, `reliability.py`, `observability.py` | Standard library only (OpenTelemetry is optional). |
 | Storage | `repo.py` (interface + two implementations), `db.py` (tables), `migrations/` | SQLAlchemy. `store.py` keeps the old function names working. |
 | Model | `llm.py` (`ClaudeLLM`, `ResilientLLM`), `fake.py` (offline stand-in) | Anthropic SDK. |
-| Framework edge | `chat.py`, `gateway.py`, `agents/*.py`, `scripts/webapp.py`, `api/index.py` | uAgents and HTTP. Thin: they translate messages and call the layers above. |
+| Pipeline | `pipeline.py` (one request from arrival to recorded answer), `handlers.py` (what each tool does) | The layers above. No agent framework. Used by the agents and the hosted demo. |
+| Web API | `webapi.py` (routes, checks, limits, who may see what) | HTTP. Shared by both web servers. |
+| Framework edge | `chat.py`, `gateway.py`, `agents/*.py`, `scripts/webapp.py`, `api/index.py` | uAgents, and the few things each server does its own way. |
 
-The rule that keeps this testable: the pipeline `chat.process()` and every agent's logic run
+The rule that keeps this testable: the pipeline `pipeline.process()` and every agent's logic run
 in tests without a network, an agent runtime, a model or a database server.
 
 ## Life of one request
@@ -61,6 +63,39 @@ in tests without a network, an agent runtime, a model or a database server.
 7. **Shutdown and restart.** On shutdown, in-flight tasks are cancelled and recorded. On
    start, executions left `running` by an earlier process are marked `interrupted` and
    dead-lettered.
+
+## Requests from the web app
+
+A web request is an *execution* from the first moment, so no connection has to stay open.
+
+```
+page ── POST /api/executions ──> web app ── writes record (received) ──> storage
+                                    └── gateway ── message naming the record ──> agent
+page <── GET /api/executions/<id> ── web app <── storage <── state, steps, result ── agent
+```
+
+- The agent acts on such a message only if the record exists, is for this agent, and names the
+  message's sender. The record supplies the owner, so a chat message cannot claim one.
+- Picking up a record is a compare-and-set (`claim_execution`): delivered twice, it runs once.
+- The same owner and `key` return the first execution. The page sends a new key per click.
+- States: `received`, `running`, `awaiting_approval`, then `succeeded`, `failed`, `rejected`,
+  `cancelled` or `interrupted`. An approval resumes the same execution. A plan whose prices
+  rose after the buyer saw it is refused.
+- Reading a record also closes it if it is dead: not picked up in 30 seconds, not approved in
+  15 minutes, or running for over 45 minutes.
+- Cancelling, or restarting after a crash, gives back credits that were set aside.
+- **The web app and the agents must share storage**: one data folder, or one database.
+- The hosted demo has the same API but finishes the work inside the request, because a
+  serverless function stops once it has answered. It offers no cancel for that reason.
+
+| Route | Permission | Answer |
+|---|---|---|
+| `POST /api/executions` `{tool, text, key?}` | `agent:ask` | 202 new, 200 same key again, 409 key used for something else |
+| `GET /api/executions` | `data:read` | Your executions, newest first (an admin sees all) |
+| `GET /api/executions/<id>` | `data:read` | Execution, steps, ledger, receipt, scorecard, approval. 404 if it is not yours |
+| `POST /api/executions/<id>/approve` or `/reject` | `agent:ask`, owner only | 202, or 409 if no plan is waiting |
+| `POST /api/executions/<id>/cancel` | `job:cancel` | 202, or 409 if it has ended |
+| `POST /api/ask` `{tool, text}` | `agent:ask` | The older form: waits up to 150 seconds for the answer |
 
 ## The three agents
 
@@ -87,7 +122,7 @@ plan for 15 minutes for its owner only.
 
 ## Data model
 
-Eleven tables (`northstar/db.py`, migration `0001`): `users`, `agents` (registry),
+Eleven tables (`northstar/db.py`, migrations `0001` and `0002`): `users`, `agents` (registry),
 `scorecards` (full history, one row flagged latest per address), `executions`,
 `execution_events`, `jobs` (receipts), `listing_versions`, `credit_ledger`, `audit_events`,
 `dead_letters`, `idempotency_keys`. Each repository method is one transaction. The file

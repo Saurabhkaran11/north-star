@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import threading
+import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -31,8 +32,8 @@ def hosted(monkeypatch, tmp_path):
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     def call(path, visitor, body=None):
-        headers = {"X-Forwarded-For": visitor, **({"Content-Type": "application/json"} if body else {})}
-        request = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}{path}", data=json.dumps(body).encode() if body else None, headers=headers)
+        headers = {"X-Forwarded-For": visitor, **({"Content-Type": "application/json"} if body is not None else {})}
+        request = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}{path}", data=json.dumps(body).encode() if body is not None else None, headers=headers)
         with urllib.request.urlopen(request, timeout=20) as response:
             return response.read().decode()
 
@@ -53,10 +54,23 @@ def test_a_receipt_goes_back_only_to_the_visitor_who_ran_the_job(hosted):
 def test_no_response_contains_a_visitor_address_or_another_visitors_words(hosted):
     for tool, text in (("broker", "I need a shop name for my zebra-themed pop-up. Budget: 40 credits"), ("doctor", "Zebra namer, names any zebra-themed shop. Price: 5 credits")):
         assert json.loads(hosted("/api/ask", ANNA, {"tool": tool, "text": text}))["ok"]
-    runs = json.loads(hosted("/api/executions", BEN))["executions"]
-    assert len(runs) == 2
-    paths = ["/api/data", "/api/history", "/api/executions"] + [f"/api/execution?id={r['id']}" for r in runs]
+    assert json.loads(hosted("/api/executions", BEN))["executions"] == []
+    mine = json.loads(hosted("/api/executions", ANNA))["executions"]
+    assert len(mine) == 2
+    paths = ["/api/data", "/api/history", "/api/executions"]
     for path in paths:
         seen = hosted(path, BEN)
         assert ANNA not in seen and "zebra" not in seen.lower(), path
+    for path in paths + [f"/api/executions/{r['id']}" for r in mine]:
         assert ANNA not in hosted(path, ANNA), path
+    for run in mine:  # knowing the id is not enough
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            hosted(f"/api/executions/{run['id']}", BEN)
+        assert refused.value.code == 404
+
+
+def test_a_plan_can_be_approved_on_the_hosted_demo(hosted):
+    held = json.loads(hosted("/api/executions", ANNA, {"tool": "broker", "text": "I need a shop name for my winter pop-up. Budget: 40 credits. Ask me first."}))
+    assert held["execution"]["state"] == "awaiting_approval" and held["job"] is None
+    done = json.loads(hosted(f"/api/executions/{held['execution']['id']}/approve", ANNA, {}))
+    assert done["execution"]["state"] == "succeeded" and done["job"]["answer"]

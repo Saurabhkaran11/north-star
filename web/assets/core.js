@@ -81,6 +81,14 @@ export const api = {
     }
     return res.json();
   },
+  async post(path, body = {}) {
+    let res;
+    try { res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) }); }
+    catch { throw new ApiError(0, "The server did not respond. Check that North Star is running, then try again."); }
+    const answer = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, answer.reply || `The server answered ${res.status}.`);
+    return answer;
+  },
   async ask(tool, text) {
     let res;
     try { res = await fetch("api/ask", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ tool, text }) }); }
@@ -94,7 +102,8 @@ export const api = {
 export const store = {
   data: null, error: null, raw: "",
   cache: {},           // other endpoints, by path: { value, error, at }
-  runs: {},            // tool -> { busy, started, answer, input }
+  runs: {},            // tool -> { id, busy, started, input, view, answer }: the latest run from each form
+  views: {},           // execution id -> { value, error }: everything recorded about one execution
   listeners: new Set(),
   seen: Date.now(),    // notifications newer than this are unread
 };
@@ -133,16 +142,101 @@ export function need(path, maxAge = 8000) {
   return hit || null;
 }
 export const can = permission => (store.data?.permissions ? store.data.permissions.includes(permission) : permission === "data:read" || permission === "agent:ask");
-export async function runTool(tool, text, input = {}) {
-  store.runs[tool] = { busy: true, started: Date.now(), input };
+
+// ---- executions: work the server carries on with, whether or not this page stays open ----
+export const LIVE = ["received", "running"];
+const RUNS = "northstar-runs", randomKey = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, "0")).join("");
+const keep = (key, value) => { try { sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or blocked: only a reload is affected */ } };
+const kept = key => { try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; } };
+export const session = { keep, kept };
+const following = {};
+
+function setView(id, value, error = null) {
+  const before = store.views[id], run = Object.entries(store.runs).find(([, r]) => r.id === id);
+  if (before && !error && JSON.stringify(before.value) === JSON.stringify(value) && !before.error) return;
+  store.views[id] = { value: value ?? before?.value ?? null, error };
+  // A serverless copy forgets finished work, so this tab keeps what it was given.
+  if (value && store.data && !store.data.background) keep("northstar-view-" + id, value);
+  if (run) settleRun(run[1], store.views[id]);
   emit();
-  const answer = await api.ask(tool, text);
-  for (const c of Object.values(store.cache)) c.at = 0;
-  await refresh();
-  store.runs[tool] = { busy: false, started: store.runs[tool].started, input, answer };
+}
+function settleRun(run, { value, error }) {
+  if (!value) { run.busy = false; run.answer = { ok: false, reply: error?.status === 404 ? "The server no longer has this run. Start it again." : error?.message, seconds: 0 }; return; }
+  const x = value.execution;
+  run.view = value; run.busy = LIVE.includes(x.state);
+  run.answer = run.busy ? null : { ok: ["succeeded", "awaiting_approval", "rejected"].includes(x.state), reply: x.result || x.error, seconds: (new Date(x.updated_at) - new Date(x.created_at)) / 1000, correlation_id: x.correlation_id };
+}
+/** Follow an execution until it ends or needs an answer. Calling it again is free.
+ *  `leaving` is the state an answer was just given in: the agent needs a moment to act on it,
+ *  so that state does not count as an ending for the first few seconds. */
+export function watch(id, leaving = "") {
+  if (following[id]) return following[id];
+  const asked = Date.now();
+  const settled = v => v && !LIVE.includes(v.execution.state) && !(v.execution.state === leaving && Date.now() - asked < 10000);
+  if (settled(store.views[id]?.value) || store.views[id]?.error) return Promise.resolve(store.views[id].value);
+  return following[id] = (async () => {
+    const began = Date.now(); let misses = 0, sawWork = false;
+    for (;;) {
+      if (!document.hidden || !store.views[id]) {
+        try {
+          const value = await api.get("api/executions/" + encodeURIComponent(id));
+          misses = 0; sawWork ||= !settled(value);
+          if (settled(value)) { for (const c of Object.values(store.cache)) c.at = 0; await refresh(); delete following[id]; setView(id, value); if (sawWork) announce(value); return value; }
+          setView(id, value);
+        } catch (error) {
+          const saved = kept("northstar-view-" + id);
+          if (saved) { delete following[id]; setView(id, saved); return saved; }
+          if (error.status || ++misses >= 5) { delete following[id]; setView(id, null, error); return null; }
+        }
+      }
+      await new Promise(r => setTimeout(r, Date.now() - began < 30000 ? 900 : 2500));
+    }
+  })();
+}
+export const refetch = id => { delete store.views[id]; return watch(id); };
+function announce({ execution: x }) {
+  const name = { "northstar-inspector": "Evaluation", "northstar-listing-doctor": "Listing" }[x.agent] || "Job";
+  const [text, tone] = { succeeded: [name + " finished", ""], awaiting_approval: ["The plan is ready for your answer", ""], rejected: ["Nothing was hired", ""], cancelled: [name + " cancelled", ""] }[x.state] || [name + " did not complete", "error"];
+  toast(text, tone);
+}
+const remember = () => keep(RUNS, Object.fromEntries(Object.entries(store.runs).filter(([, r]) => r.id).map(([tool, { id, started, input }]) => [tool, { id, started, input }])));
+/** Pick up the runs this tab had started before it was reloaded. */
+export function restoreRuns() {
+  for (const [tool, run] of Object.entries(kept(RUNS) || {})) { store.runs[tool] = { ...run, busy: true }; watch(run.id); }
+}
+/** Start work. `onstart(id)` fires as soon as the server has recorded it. Resolves when it ends. */
+export async function runTool(tool, text, input = {}, onstart = null) {
+  const run = store.runs[tool] = { busy: true, started: Date.now(), input }, key = randomKey();
   emit();
-  toast(answer.ok ? { inspector: "Evaluation finished", doctor: "Listing rewritten", broker: "Job finished" }[tool] : "That request did not complete", answer.ok ? "" : "error");
-  return answer;
+  const begin = () => api.post("api/executions", { tool, text, key });
+  let view;
+  // If the answer was lost on the way, asking again with the same key cannot start it twice.
+  try { view = await begin().catch(error => { if (error.status) throw error; return begin(); }); }
+  catch (error) { run.busy = false; run.answer = { ok: false, reply: error.message, seconds: 0 }; emit(); toast("That request did not start", "error"); return run.answer; }
+  run.id = view.execution.id;
+  remember();
+  const live = LIVE.includes(view.execution.state);
+  if (!live) { for (const c of Object.values(store.cache)) c.at = 0; await refresh(); }
+  setView(run.id, view);
+  onstart?.(run.id);
+  if (live) await watch(run.id); else announce(view);
+  return run.answer;
+}
+/** Approve, reject or cancel. Shows what the server says, never a guess. */
+export async function act(id, action) {
+  try {
+    const before = store.views[id]?.value?.execution.state;
+    const value = await api.post(`api/executions/${encodeURIComponent(id)}/${action}`), now = value.execution.state;
+    setView(id, value);
+    if (LIVE.includes(now) || now === before) await watch(id, now === "awaiting_approval" ? now : ""); else { for (const c of Object.values(store.cache)) c.at = 0; await refresh(); announce(value); }
+  } catch (error) { toast(error.message, "error"); if (error.status === 409) refetch(id); }
+}
+export function confirmDialog({ title, text, action, tone = "primary" }) {
+  return new Promise(resolve => {
+    let yes = false;
+    const d = modal(title, el("div", "stack", el("p", {}, text), el("div", "row", el("button", { class: "btn " + tone, type: "button", onclick: () => { yes = true; d.close(); } }, action), el("button", { class: "btn", type: "button", onclick: () => d.close() }, "Go back"))));
+    d.addEventListener("close", () => resolve(yes));
+  });
 }
 
 // ---- agents: registry and scorecards joined ----
@@ -172,8 +266,9 @@ export const agentName = address => agents().find(a => a.address === address)?.n
 // ---- components ----
 export function badge(label, tone = "", title) { return el("span", { class: "badge " + tone, title }, label); }
 export const statusBadge = a => (a.verified ? badge("Verified", "pass", "A fully graded test scored 70 or more") : a.card ? badge(a.band.label, a.band.badge) : badge("Not tested"));
-const STATE_TONE = { succeeded: "pass", failed: "fail", cancelled: "warn", running: "", received: "", awaiting_approval: "warn", interrupted: "warn" };
-export const stateBadge = state => badge((state || "unknown").replace(/_/g, " "), STATE_TONE[state] ?? "");
+const STATE_TONE = { succeeded: "pass", failed: "fail", cancelled: "warn", rejected: "warn", running: "", received: "", awaiting_approval: "warn", interrupted: "warn" };
+const STATE_LABEL = { received: "starting", awaiting_approval: "waiting for approval", rejected: "plan rejected" };
+export const stateBadge = state => badge(STATE_LABEL[state] || (state || "unknown").replace(/_/g, " "), STATE_TONE[state] ?? "");
 
 export function ticks(card) {
   const box = el("span", { class: "ticks", role: "img", "aria-label": `Answered ${card.replies} of ${card.runs} test messages` });
@@ -397,6 +492,7 @@ export function receipt(j, heading = "h3") {
     el("div", "total", el("span", {}, "Credits for work delivered"), el("span", {}, `${j.spent} of ${j.budget}`)));
   for (const d of j.dropped || []) box.append(el("p", "muted small", "Not used: " + d));
   if (j.unmet) box.append(el("p", "muted small", "Not covered by any agent: " + j.unmet));
+  if (j.execution_id && heading === "h2") box.append(el("a", { class: "link no-print", href: "#/broker/job/" + j.execution_id }, "Open this job"));
   return box;
 }
 

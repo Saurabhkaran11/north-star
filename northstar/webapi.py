@@ -1,0 +1,401 @@
+"""The HTTP API and page, shared by every server that shows the web app.
+
+`scripts/webapp.py` (real agents) and `api/index.py` (hosted demo) subclass `ApiHandler` and
+say only what differs: who is calling, and how work reaches an agent. Routes, checks, limits
+and what each person may see are written once, here.
+
+Executions are the unit of work:
+
+  POST /api/executions                {"tool", "text", "key"?}  -> 202 and the execution
+  GET  /api/executions/<id>           state, steps, result, receipt, scorecard, ledger
+  POST /api/executions/<id>/approve   hire the agents in a plan that is waiting
+  POST /api/executions/<id>/reject    turn the plan down
+  POST /api/executions/<id>/cancel    stop it
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from collections.abc import Callable
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import parse_qs, urlsplit
+
+from . import config, observability, reliability, security
+from .broker import APPROVAL_TTL_S
+from .handlers import AGENT_NAMES
+from .repo import Repository, get_repository
+from .runtime import audit
+
+PAGE = config.REPO_ROOT / "web" / "index.html"
+ASSETS = config.REPO_ROOT / "web" / "assets"
+ASSET_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+TOOLS = tuple(AGENT_NAMES)
+MAX_TEXT = 6000
+MAX_BODY = 4 * MAX_TEXT  # bytes; larger requests are refused, not truncated
+PICKUP_S = 30.0  # an agent that is running starts on a request well within this
+ABANDONED_S = 45 * 60.0  # longer than the slowest possible job
+ASK_WAIT_S = 150.0  # how long /api/ask holds the connection open
+ACTIVE = ("received", "running")
+EXECUTION_PATH = re.compile(r"/api/executions/([\w-]{1,40})(?:/(approve|reject|cancel))?")
+
+# dispatch(record, action, text) -> None when handed over, or a sentence saying why not
+Dispatch = Callable[[dict, str, str], str | None]
+
+
+class KeyReused(ValueError):
+    """The same key arrived with a different request."""
+
+
+def start_execution(repo: Repository, *, tool: str, text: str, owner: str, sender: str, correlation_id: str = "", key: str = "") -> tuple[dict, bool]:
+    """Record the work before anyone does it. Returns the record and whether it is new: the
+    same owner and key always give the same execution, so a repeated click costs nothing."""
+    execution_id = reliability.new_id("x_")
+    ctx = reliability.RequestContext(correlation_id=correlation_id or reliability.new_id("c_"), execution_id=execution_id,
+                                     agent=AGENT_NAMES[tool], sender=sender, owner=owner, idempotency_key=f"web:{owner}:{key}"[:160] if key else "")
+    if key:
+        held = repo.idem_claim(ctx.idempotency_key, {"state": "execution", "reply": execution_id, "at": time.time()})
+        if held:
+            for _ in range(40):  # the first request may still be writing its record
+                record = repo.get_execution(held.get("reply") or "")
+                if record:
+                    if record["agent"] != ctx.agent or record["input"] != text:
+                        raise KeyReused
+                    return record, False
+                time.sleep(0.05)
+            raise KeyReused
+    reliability.Executions(repo).start(ctx, kind="web", summary=text, text=text, state="received")
+    return repo.get_execution(execution_id), True
+
+
+def fail(repo: Repository, execution_id: str, reason: str) -> None:
+    if repo.claim_execution(execution_id, ("received",), "failed"):
+        reliability.Executions(repo).finish(execution_id, "failed", error=reason, result=reason)
+
+
+def settle(repo: Repository, record: dict) -> dict:
+    """Never show work as alive when it is not. Nobody picked it up, the plan ran out of time,
+    or the process doing it is long gone."""
+    age = (datetime.now(timezone.utc) - datetime.fromisoformat(record["updated_at"])).total_seconds() if record["state"] in (*ACTIVE, "awaiting_approval") else 0
+    state, reason = record["state"], ""
+    if state == "received" and age > PICKUP_S:
+        fail(repo, record["id"], "No agent picked this up. Check that the agents are running and share this server's storage, then send it again.")
+    elif state == "awaiting_approval" and age > APPROVAL_TTL_S:
+        reason, to = "The plan was not approved within 15 minutes, so nothing was hired.", "cancelled"
+    elif state == "running" and age > ABANDONED_S:
+        reason, to = "The agent stopped before finishing.", "interrupted"
+    else:
+        return record
+    if reason and repo.claim_execution(record["id"], (state,), to):
+        reliability.Executions(repo).finish(record["id"], to, error=reason)
+    return repo.get_execution(record["id"]) or record
+
+
+def approval_of(record: dict, events: list[dict]) -> dict | None:
+    if record["state"] != "awaiting_approval":
+        return None
+    waiting = [e for e in events if e["kind"] == "awaiting_approval"]
+    if not waiting:
+        return None
+    return {"id": waiting[-1]["data"].get("approval_id", ""), "asked_at": waiting[-1]["at"], "expires_in_s": APPROVAL_TTL_S}
+
+
+def execution_view(repo: Repository, record: dict, *, hide_owner: bool = False) -> dict:
+    """Everything recorded about one execution, joined by id and never by time."""
+    events, ledger = repo.events(record["id"]), repo.ledger_entries(execution_id=record["id"])
+    job = next((j for j in reversed(repo.load_jobs(owner=record["owner"])) if j.get("execution_id") == record["id"]), None)
+    scored = next((e["data"].get("address") for e in events if e["kind"] == "scored"), None)
+    card = next((c for c in repo.scorecard_history(scored, 50) if c.get("correlation_id") == record["correlation_id"]), None) if scored else None
+    blank = {"owner": ""} if hide_owner else {}
+    return {
+        "execution": {**public(record), **blank}, "events": events, "ledger": [{**e, **blank} for e in ledger],
+        "job": {**job, **blank} if job else None, "scorecard": card, "approval": approval_of(record, events),
+    }
+
+
+def public(record: dict) -> dict:
+    return {k: v for k, v in record.items() if k not in ("sender", "idempotency_key")}
+
+
+def ask_and_wait(repo: Repository, dispatch: Dispatch, *, tool: str, text: str, owner: str, sender: str, correlation_id: str = "", wait_s: float = ASK_WAIT_S) -> dict:
+    """The older one-call form: start, wait, answer. Built on the same executions."""
+    started = time.monotonic()
+    record, _ = start_execution(repo, tool=tool, text=text, owner=owner, sender=sender, correlation_id=correlation_id)
+    problem = dispatch(record, "run", text)
+    if problem:
+        fail(repo, record["id"], problem)
+    pause = 0.03
+    while True:
+        record = settle(repo, repo.get_execution(record["id"]))
+        seconds = time.monotonic() - started
+        if record["state"] not in ACTIVE:
+            break
+        if seconds > wait_s:
+            return {"ok": False, "reply": f"Still working after {wait_s:.0f} seconds. The result will be at /api/executions/{record['id']}.", "seconds": seconds, "execution_id": record["id"]}
+        time.sleep(pause)
+        pause = min(0.5, pause * 1.4)
+    return {"ok": record["state"] in ("succeeded", "awaiting_approval", "rejected"), "reply": record["result"] or record["error"], "seconds": seconds, "execution_id": record["id"]}
+
+
+def asset(path: str) -> tuple[str, bytes] | None:
+    """A file from web/assets by its bare name, or None. Names are matched against the
+    directory listing, so nothing outside it can be read."""
+    name = path.removeprefix("/assets/")
+    for file in ASSETS.rglob("*"):
+        if file.is_file() and file.relative_to(ASSETS).as_posix() == name and file.suffix in ASSET_TYPES:
+            return ASSET_TYPES[file.suffix], file.read_bytes()
+    return None
+
+
+def base_snapshot(repo: Repository, principal: security.Principal, state: dict) -> dict:
+    # Scores are the public list. Receipts belong to whoever ran the job.
+    owner = None if principal.can("data:read_all") else principal.user_id
+    registry = repo.load_registry()
+    return {
+        **state,
+        "scorecards": repo.latest_scorecards(),
+        "jobs": repo.load_jobs(owner=owner),
+        "names": {entry.address: entry.name for entry in registry},
+        # Who can be hired: the same public facts the Broker's receipt prints.
+        "registry": [entry.model_dump(exclude={"test_prompt"}) for entry in registry],
+        "permissions": sorted(security.ROLES.get(principal.role, ())),
+        "roles": {role: sorted(perms) for role, perms in security.ROLES.items()} if principal.can("audit:read") else {},
+    }
+
+
+class ApiHandler(BaseHTTPRequestHandler):
+    hide_owner = False  # True where the owner's id would identify a stranger
+
+    # --- what each server supplies ---
+    def identify(self) -> security.Principal | None:
+        """Who is calling, or None when they must sign in."""
+        raise NotImplementedError
+
+    def origin_allowed(self, origin: str) -> bool:
+        raise NotImplementedError
+
+    def snapshot(self, principal: security.Principal) -> dict:
+        raise NotImplementedError
+
+    def sender(self) -> str:
+        """The address our messages to the agents come from."""
+        return ""
+
+    def dispatch(self, record: dict, action: str, text: str) -> str | None:
+        raise NotImplementedError
+
+    def ask(self, tool: str, text: str, principal: security.Principal, correlation_id: str) -> dict:
+        return ask_and_wait(self.repo(), self.dispatch, tool=tool, text=text, owner=principal.user_id, sender=self.sender(), correlation_id=correlation_id)
+
+    def limiter(self) -> security.RateLimiter:
+        raise NotImplementedError
+
+    def health(self) -> dict:
+        return {}
+
+    def route(self) -> str:
+        return self.path.split("?")[0]
+
+    def repo(self) -> Repository:
+        return get_repository()
+
+    # --- checks ---
+    def _principal(self, permission: str) -> security.Principal | None:
+        """The caller if they may do this; otherwise a 401 or 403 has been sent."""
+        principal = self.identify()
+        if principal is None:
+            audit(self.repo(), "auth.failed", actor=self.client_address[0], target=self.route(), outcome="unauthenticated")
+            self._refuse(401, "Sign in with an access key.")
+            return None
+        if not principal.can(permission):
+            audit(self.repo(), "auth.denied", actor=principal.user_id, target=self.route(), outcome=f"needs {permission}")
+            self._refuse(403, "Your role does not allow this.")
+            return None
+        return principal
+
+    def _execution(self, execution_id: str, principal: security.Principal) -> dict | None:
+        """The execution if the caller may see it. Someone else's looks the same as none."""
+        record = self.repo().get_execution(execution_id) if execution_id else None
+        if record is None or not (principal.can("data:read_all") or record.get("owner") == principal.user_id):
+            self._refuse(404, "No such execution.")
+            return None
+        return settle(self.repo(), record)
+
+    def _within_limit(self, principal: security.Principal) -> bool:
+        if self.limiter().allow(principal.user_id):
+            return True
+        observability.metrics.inc("requests_rejected_total", agent="web", reason="rate_limit")
+        audit(self.repo(), "request.rejected", actor=principal.user_id, target="web", outcome="rate_limited")
+        self._refuse(429, "Too many requests. Wait a little and try again.", {"Retry-After": str(max(1, round(self.limiter().retry_after_s(principal.user_id))))})
+        return False
+
+    def _body(self) -> dict | None:
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_BODY:
+            self._refuse(413, f"Request too large; the limit is {MAX_TEXT:,} characters.")
+            return None
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if isinstance(body, dict):
+                return body
+        except ValueError:
+            pass
+        self._refuse(400, "Send a tool name and some text.")
+        return None
+
+    def _tool_and_text(self, body: dict) -> tuple[str, str] | None:
+        try:
+            tool, text = body["tool"], security.validate_text(body["text"], limit=MAX_TEXT)
+            if tool in TOOLS:
+                return tool, text
+        except security.InputRejected as e:
+            self._refuse(400, e.public)
+            return None
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass
+        self._refuse(400, "Send a tool name and some text.")
+        return None
+
+    # --- routes ---
+    def do_GET(self):  # noqa: N802 (name fixed by http.server)
+        path, repo = self.route(), self.repo()
+        one = EXECUTION_PATH.fullmatch(path)
+        if path in ("/", "/index.html"):
+            self._send(200, "text/html; charset=utf-8", PAGE.read_bytes())
+        elif path.startswith("/assets/"):
+            found = asset(path)
+            self._send(200, *found) if found else self._not_found()
+        elif path == "/healthz":
+            healthy = repo.healthy()
+            self._json(200 if healthy else 503, {"ok": healthy, "storage": "ok" if healthy else "unavailable", **self.health()})
+        elif path == "/api/data":
+            if principal := self._principal("data:read"):
+                self._json(200, self.snapshot(principal))
+        elif path == "/api/metrics":
+            if self._principal("metrics:read"):
+                self._json(200, observability.metrics.snapshot())
+        elif path == "/api/executions":
+            if principal := self._principal("data:read"):
+                rows = repo.list_executions(owner=None if principal.can("data:read_all") else principal.user_id, limit=100)
+                rows = [settle(repo, r) if r["state"] in (*ACTIVE, "awaiting_approval") else r for r in rows]
+                self._json(200, {"executions": [{**{k: v for k, v in public(r).items() if k not in ("input", "result")}, **({"owner": ""} if self.hide_owner else {})} for r in rows]})
+        elif path == "/api/history":
+            if self._principal("data:read"):
+                self._json(200, {"history": {address: repo.scorecard_history(address, 20) for address in repo.latest_scorecards()}})
+        elif path == "/api/execution" or (one and not one.group(2)):
+            if principal := self._principal("data:read"):
+                wanted = one.group(1) if one else (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
+                if record := self._execution(wanted, principal):
+                    self._json(200, execution_view(repo, record, hide_owner=self.hide_owner))
+        elif path == "/api/audit":
+            if self._principal("audit:read"):
+                self._json(200, {"events": repo.audit_events(200)})
+        else:
+            self._not_found()
+
+    def do_POST(self):  # noqa: N802
+        path = self.route()
+        one = EXECUTION_PATH.fullmatch(path)
+        if path not in ("/api/ask", "/api/executions") and not (one and one.group(2)):
+            return self._not_found()
+        # Only this page may ask: another website open in the same browser must not be able
+        # to make the agents send messages.
+        origin = self.headers.get("Origin")
+        if (origin and not self.origin_allowed(origin)) or self.headers.get("Content-Type") != "application/json":
+            return self._refuse(403, "Request refused.")
+        principal = self._principal("job:cancel" if one and one.group(2) == "cancel" else "agent:ask")
+        if principal is None:
+            return
+        body = self._body()
+        if body is None:
+            return
+        if one:
+            return self._act(one.group(1), one.group(2), principal)
+        if not self._within_limit(principal):
+            return
+        wanted = self._tool_and_text(body)
+        if wanted is None:
+            return
+        self._ask(*wanted, principal) if path == "/api/ask" else self._start(*wanted, body.get("key") or "", principal)
+
+    def _ask(self, tool: str, text: str, principal: security.Principal) -> None:
+        correlation_id = reliability.new_id("c_")
+        token = reliability.bind(reliability.RequestContext(correlation_id=correlation_id, agent="web", owner=principal.user_id))
+        try:
+            observability.metrics.inc("requests_total", agent="web")
+            audit(self.repo(), "web.ask", actor=principal.user_id, target=tool)
+            result = self.ask(tool, text, principal, correlation_id)
+            if not result.get("ok"):
+                observability.metrics.inc("requests_failed_total", agent="web")
+            self._json(200, {**result, "correlation_id": correlation_id})
+        finally:
+            reliability.unbind(token)
+
+    def _start(self, tool: str, text: str, key: str, principal: security.Principal) -> None:
+        repo = self.repo()
+        if key and not (isinstance(key, str) and re.fullmatch(r"[\w-]{8,64}", key)):
+            return self._refuse(400, "A key is 8 to 64 letters, digits, dashes or underscores.")
+        observability.metrics.inc("requests_total", agent="web")
+        try:
+            record, new = start_execution(repo, tool=tool, text=text, owner=principal.user_id, sender=self.sender(), key=key)
+        except KeyReused:
+            return self._refuse(409, "That key was already used for a different request.")
+        if new:
+            audit(repo, "web.execution.start", actor=principal.user_id, target=tool, execution_id=record["id"])
+            problem = self.dispatch(record, "run", text)
+            if problem:
+                observability.metrics.inc("requests_failed_total", agent="web")
+                fail(repo, record["id"], problem)
+        self._json(202 if new else 200, execution_view(repo, repo.get_execution(record["id"]), hide_owner=self.hide_owner))
+
+    def _act(self, execution_id: str, action: str, principal: security.Principal) -> None:
+        repo, record = self.repo(), self._execution(execution_id, principal)
+        if record is None:
+            return
+        if action == "cancel":
+            if record["state"] not in (*ACTIVE, "awaiting_approval"):
+                return self._refuse(409, f"This has already ended ({record['state'].replace('_', ' ')}).")
+            problem = self.dispatch(record, "cancel", "cancel")
+        else:
+            if record["owner"] != principal.user_id:
+                return self._refuse(403, "Only the person who asked for this job can answer its plan.")
+            approval = approval_of(record, repo.events(execution_id))
+            if approval is None:
+                return self._refuse(409, f"No plan is waiting for an answer ({record['state'].replace('_', ' ')}).")
+            problem = self.dispatch(record, "decide", f"{action} {approval['id']}")
+        audit(repo, f"web.execution.{action}", actor=principal.user_id, target=execution_id, outcome="failed" if problem else "ok")
+        if problem:
+            return self._refuse(503, problem)
+        self._json(202, execution_view(repo, repo.get_execution(execution_id), hide_owner=self.hide_owner))
+
+    # --- responses ---
+    def _not_found(self) -> None:
+        self._send(404, "text/plain; charset=utf-8", b"Not found")
+
+    def _refuse(self, status: int, reply: str, headers: dict[str, str] | None = None) -> None:
+        self._send(status, "application/json", json.dumps({"ok": False, "reply": reply, "seconds": 0.0}).encode(), headers)
+
+    def _json(self, status: int, payload: dict) -> None:
+        self._send(status, "application/json", json.dumps(payload).encode())
+
+    def _send(self, status: int, content_type: str, body: bytes, headers: dict[str, str] | None = None) -> None:
+        self.send_response(status)
+        for name, value in {
+            "Content-Type": content_type, "Content-Length": str(len(body)), "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+            # Agent replies are untrusted text; the page only ever inserts them as text.
+            "Content-Security-Policy": "default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            **(headers or {}),
+        }.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass

@@ -112,17 +112,67 @@ def test_approval_flow_over_the_wire(app):
     assert "no plan waiting" in again["reply"]
 
 
+def start(app, tool, text, key=None):
+    return http(app["base"] + "/api/executions", {"tool": tool, "text": text, **({"key": key} if key else {})})
+
+
+def until(app, execution_id, states, timeout=30):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        view = http(app["base"] + f"/api/executions/{execution_id}")[1]
+        if view["execution"]["state"] in states:
+            return view
+        time.sleep(0.1)
+    raise AssertionError(f"still {view['execution']['state']}")
+
+
+def inspection(sample):
+    return f"{sample['address']}\nclaim: {sample['claim']}\nprompt: {sample['prompt']}"
+
+
+def test_g1_g2_g3_slow_work_blocks_nobody_can_be_read_later_and_cancelled(app):
+    namer, _, silent = app["data"]["samples"]["inspector"]
+    status, slow = start(app, "inspector", inspection(silent))  # 12 seconds if left alone
+    assert status == 202 and slow["execution"]["state"] in ("received", "running")
+    started = time.time()
+    fast = until(app, start(app, "inspector", inspection(namer))[1]["execution"]["id"], ("succeeded",))
+    assert time.time() - started < 4 and fast["scorecard"]["total"] == 100  # did not queue behind the slow one
+    until(app, slow["execution"]["id"], ("running",))
+    status, _ = http(app["base"] + f"/api/executions/{slow['execution']['id']}/cancel", {})
+    assert status == 202 and until(app, slow["execution"]["id"], ("cancelled",), timeout=3)
+    assert time.time() - started < 8
+    assert http(app["base"] + f"/api/executions/{slow['execution']['id']}/cancel", {})[0] == 409
+    again = http(app["base"] + f"/api/executions/{fast['execution']['id']}")[1]  # what a reloaded page asks for
+    assert again["scorecard"] == fast["scorecard"] and "North Star score: 100/100" in again["execution"]["result"]
+
+
+def test_g4_g6_double_submit_and_approval_by_id(app):
+    need = f"{app['data']['samples']['broker']['need']} Budget: 40. Ask me first."
+    (first_status, first), (second_status, second) = start(app, "broker", need, "double-click-1"), start(app, "broker", need, "double-click-1")
+    assert (first_status, second_status) == (202, 200) and first["execution"]["id"] == second["execution"]["id"]
+    assert start(app, "broker", "a different request entirely", "double-click-1")[0] == 409
+    execution_id = first["execution"]["id"]
+    held = until(app, execution_id, ("awaiting_approval",))
+    assert held["approval"]["id"].startswith("p_") and held["job"] is None
+    jobs = len(http(app["base"] + "/api/data")[1]["jobs"])
+    assert http(app["base"] + f"/api/executions/{execution_id}/approve", {})[0] == 202
+    done = until(app, execution_id, ("succeeded",))
+    assert "Frost & Found" in done["job"]["answer"] and len(http(app["base"] + "/api/data")[1]["jobs"]) == jobs + 1
+    assert http(app["base"] + f"/api/executions/{execution_id}/approve", {})[0] == 409
+
+
 def test_gateway_refuses_anyone_without_the_shared_secret(app):
     """Audit finding S1: the gateway port listens on every interface."""
     for body in ({"tool": "broker", "text": "launch my winter shop now"}, {"tool": "broker", "text": "launch my winter shop now", "token": "guess"}):
         status, answer = http(app["gateway"] + "/ask", body)
         assert answer == {"ok": False, "reply": "Request refused.", "seconds": 0.0}
+        assert http(app["gateway"] + "/submit-execution", {**body, "execution_id": "x_1"})[1] == {"ok": False, "error": "Request refused."}
 
 
 def test_every_execution_is_recorded_and_traceable(app):
     status, data = http(app["base"] + "/api/executions")
     executions = data["executions"]
-    assert len(executions) >= 6 and {e["state"] for e in executions} == {"succeeded"}
+    assert len(executions) >= 6 and {e["state"] for e in executions} == {"succeeded", "cancelled"}
     assert {e["agent"] for e in executions} == {"northstar-inspector", "northstar-listing-doctor", "northstar-broker"}
     assert {e["owner"] for e in executions} == {"local"}  # the gateway passed the web user through
     events = json.loads((app["dir"] / "events.json").read_text())
@@ -130,7 +180,7 @@ def test_every_execution_is_recorded_and_traceable(app):
     assert {"received", "succeeded", "scored", "planned", "agent_called", "awaiting_approval", "plan_approved"} <= kinds
     ledger = json.loads((app["dir"] / "ledger.json").read_text())
     assert {e["kind"] for e in ledger} == {"reserve", "commit", "release"}
-    assert sum(e["amount"] for e in ledger if e["kind"] == "commit") == 20  # two jobs, 10 credits each
+    assert sum(e["amount"] for e in ledger if e["kind"] == "commit") == 30  # three jobs, 10 credits each
     status, metrics = http(app["base"] + "/api/metrics")
     assert metrics["agents"]["northstar-broker"]["failure_rate"] == 0.0 and metrics["agents"]["web"]["requests"] >= 9
 

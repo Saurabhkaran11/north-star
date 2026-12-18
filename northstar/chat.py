@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 
 from uagents import Agent, Context, Protocol
 from uagents_core.contrib.protocols.chat import (
@@ -29,15 +29,11 @@ from uagents_core.contrib.protocols.chat import (
 from uagents_core.types import DeliveryStatus
 
 from . import config, observability, reliability
-from .runtime import Services, audit, build_services
+from .pipeline import Handler, process
+from .runtime import Services, build_services
 from .scoring import Probe
-from .security import InputRejected, redact, validate_text
-
-# handler(text, call) -> reply text. `call(address, text)` messages another agent and waits.
-Handler = Callable[[str, Callable[[str, str], Awaitable[Probe]]], Awaitable[str]]
 
 LATE_REPLY_WINDOW_S = 300.0
-CANCEL_WORDS = {"cancel", "stop", "cancel job", "cancel that"}
 
 
 class AgentCaller:
@@ -127,82 +123,6 @@ def request_context(*, agent: str, sender: str, msg_id: str, metadata: dict[str,
     )
 
 
-async def process(
-    *, name: str, text: str, req: reliability.RequestContext, services: Services, handler: Handler,
-    call: Callable[[str, str], Awaitable[Probe]], logger=None,
-) -> str | None:
-    """Run one request through every guard. Returns the reply, or None to send nothing
-    (a duplicate of work still in progress). Framework-free, so it is tested directly."""
-    token = reliability.bind(req)
-    started = time.monotonic()
-    metrics = observability.metrics
-    try:
-        if not services.limiter.allow(req.owner):
-            metrics.inc("requests_rejected_total", agent=name, reason="rate_limit")
-            audit(services.repo, "request.rejected", target=name, outcome="rate_limited")
-            wait = services.limiter.retry_after_s(req.owner)
-            return f"You are sending requests faster than I can serve them. Try again in {max(1, round(wait))} seconds."
-        try:
-            text = validate_text(text)
-        except InputRejected as e:
-            metrics.inc("requests_rejected_total", agent=name, reason="invalid_input")
-            audit(services.repo, "request.rejected", target=name, outcome="invalid_input")
-            return e.public
-
-        if text.lower().rstrip(".!") in CANCEL_WORDS or text.lower().startswith("cancel x_"):
-            wanted = text.split()[1] if text.lower().startswith("cancel x_") else None
-            cancelled = services.executions.cancel(req.owner, wanted)
-            audit(services.repo, "request.cancel", target=name, outcome=f"{len(cancelled)} cancelled")
-            return f"Cancelled {len(cancelled)} running request{'s' if len(cancelled) != 1 else ''}." if cancelled else "You have nothing running with me to cancel."
-
-        state, saved = services.idempotency.begin(req.idempotency_key)
-        if state == "done":
-            metrics.inc("duplicates_total", agent=name, kind="replayed")
-            return saved
-        if state == "running":
-            metrics.inc("duplicates_total", agent=name, kind="in_progress")
-            return None
-
-        metrics.inc("requests_total", agent=name)
-        execution_id = services.executions.start(req, kind="chat", summary=text)
-        audit(services.repo, "request.accepted", target=name, execution_id=execution_id)
-        reply: str | None = None
-        succeeded = False
-        try:
-            task = asyncio.ensure_future(handler(text, call))
-            services.executions.track(execution_id, task)
-            with observability.span("request", agent=name, execution_id=execution_id):
-                try:
-                    reply = await task
-                except asyncio.CancelledError:
-                    task.cancel()
-                    raise
-            services.executions.finish(execution_id, "succeeded")
-            succeeded = True
-        except asyncio.CancelledError:
-            services.executions.finish(execution_id, "cancelled")
-            metrics.inc("requests_cancelled_total", agent=name)
-            reply = "That request was cancelled before it finished. Nothing more will be done for it."
-            current = asyncio.current_task()
-            if current is not None and current.cancelling():
-                raise  # the process itself is stopping: do not swallow its cancellation
-        except Exception as e:
-            (logger or observability.log).exception("handler failed")
-            error = redact(f"{type(e).__name__}: {e}")  # stored for operators, so secrets are removed first
-            services.executions.finish(execution_id, "failed", error=error)
-            services.repo.dead_letter({"execution_id": execution_id, "correlation_id": req.correlation_id, "agent": name,
-                                       "reason": error[:500], "at": reliability.now_iso(), "summary": redact(text[:200])})
-            metrics.inc("requests_failed_total", agent=name)
-            reply = f"That request failed on my side and nothing was saved. Send it again. (Reference {req.correlation_id})"
-        finally:
-            # Only a finished answer is remembered. A failed or cancelled request may be resent.
-            services.idempotency.finish(req.idempotency_key, reply if succeeded else None)
-        return reply
-    finally:
-        metrics.observe("request_seconds", time.monotonic() - started, agent=name)
-        reliability.unbind(token)
-
-
 def make_chat_agent(
     *,
     name: str,
@@ -240,15 +160,38 @@ def make_chat_agent(
     observability.setup_logging()
     observability.configure_otel()
 
+    async def on_web_execution(ctx: Context, sender: str, text: str, metadata: dict[str, str]) -> None:
+        """Work our own web app started. It wrote the execution record before sending this, and
+        naming this sender in that record is the proof: only a process that can write to our
+        storage could have done so. The answer goes into the record, not into a chat reply."""
+        execution_id, action = metadata["x-execution-id"], metadata.get("x-action", "run")
+        record = await asyncio.to_thread(services.repo.get_execution, execution_id)
+        if not record or record["agent"] != name or record["sender"] != sender:
+            observability.event("message for an unknown execution ignored", level=30, agent=name)
+            return
+        if action == "cancel":
+            services.executions.cancel_one(execution_id)
+            return
+        resumed = action == "decide"
+        if not services.repo.claim_execution(execution_id, ("awaiting_approval",) if resumed else ("received",), "running"):
+            return  # delivered twice, or cancelled before it got here
+        req = reliability.RequestContext(correlation_id=record["correlation_id"], execution_id=execution_id, agent=name,
+                                         sender=sender, owner=record["owner"], resumed=resumed)
+        await process(name=name, text=text, req=req, services=services, handler=handler,
+                      call=lambda address, body: caller.call(ctx, address, body), logger=ctx.logger)
+
     @protocol.on_message(ChatMessage)
     async def on_chat(ctx: Context, sender: str, msg: ChatMessage):
         await ctx.send(sender, ChatAcknowledgement(acknowledged_msg_id=msg.msg_id))
         text = msg.text().strip()
         if not text:
             return  # session-start and other content-free messages
+        metadata = _metadata(msg)
+        if metadata.get("x-execution-id"):
+            return await on_web_execution(ctx, sender, text, metadata)
         if caller.resolve(sender, text):
             return  # a reply to a call we made, not a new request
-        req = request_context(agent=name, sender=sender, msg_id=str(msg.msg_id), metadata=_metadata(msg), trusted=trusted)
+        req = request_context(agent=name, sender=sender, msg_id=str(msg.msg_id), metadata=metadata, trusted=trusted)
         reply = await process(
             name=name, text=text, req=req, services=services, handler=handler,
             call=lambda address, body: caller.call(ctx, address, body), logger=ctx.logger,

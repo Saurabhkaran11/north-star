@@ -36,7 +36,7 @@ your secret store (AWS Secrets Manager, Vault, Doppler, the platform's own).
 | Secret | Used by | Notes |
 |---|---|---|
 | `NORTHSTAR_INSPECTOR_SEED`, `NORTHSTAR_DOCTOR_SEED`, `NORTHSTAR_BROKER_SEED` | each agent | Fixes the agent's address. Whoever has it *is* the agent. Rotating it changes the address. |
-| `NORTHSTAR_WEB_SEED` | web app | Fixes the gateway address so `NORTHSTAR_TRUSTED_GATEWAYS` stays valid across restarts. |
+| `NORTHSTAR_WEB_SEED` | web app | Fixes the gateway address, so work in flight is still recognised after a restart. |
 | `ANTHROPIC_API_KEY` | agents | Use a key in production (a browser sign-in is for a developer's machine). |
 | `NORTHSTAR_DATABASE_URL` | all | `postgresql+psycopg://user@host:5432/northstar`; supply the password with `PGPASSWORD` or a `.pgpass` file. |
 | `NORTHSTAR_API_KEYS` | web app | Holds hashes, not keys, so it is low-sensitivity, but treat it as configuration you control. |
@@ -83,8 +83,9 @@ Set `NORTHSTAR_ALLOWED_ORIGINS=https://your.host` so the page's own origin is ac
 ## 6. Start order
 
 1. Database migrated.
-2. Web app. It prints `NORTHSTAR_TRUSTED_GATEWAYS=<address>`.
-3. The three agents, with that value set, so receipts belong to the signed-in user.
+2. The three agents.
+3. Web app, with the **same** `NORTHSTAR_DATABASE_URL` or `NORTHSTAR_DATA_DIR` as the agents.
+   `/healthz` says `"agents": "ready"` once its gateway is up (10 to 15 seconds).
 4. Open each agent's Inspector link once and connect its mailbox.
 
 ## 7. Settings
@@ -128,6 +129,7 @@ Set `NORTHSTAR_ALLOWED_ORIGINS=https://your.host` so the page's own origin is ac
 | Jobs skip an agent "that has been failing" | That agent's circuit is open | It retries by itself after 60 s. Remove the agent from the registry if it is gone. |
 | Model calls fail with `circuit_open` | Anthropic status, key validity, rate limits | The breaker closes after a successful trial call. |
 | Executions in state `interrupted` after a deploy | Expected: the process stopped mid-work | They are dead-lettered; ask the owner to resend. |
+| "No agent picked this up" | The agents are stopped, or use different storage from the web app | Start them with the same database or data folder. |
 | 429 for one user | Their request rate | Raise `NORTHSTAR_RATE_PER_MINUTE` or wait. |
 | `/healthz` is 503 | Database reachability | Requests fail loudly rather than lose data. |
 
@@ -138,7 +140,8 @@ Set `NORTHSTAR_ALLOWED_ORIGINS=https://your.host` so the page's own origin is ac
 2. With Claude credentials: `python evals/suite/run_suite.py --live --reps 5`, then `--compare`. Do
    not release if it lists a regression. This costs money and is not run by CI.
 3. `alembic upgrade head` (migrations are additive; take a backup first).
-4. Restart the web app, then the agents. In-flight work is recorded as cancelled.
+4. Restart the agents **and** the web app together. Versions from before and after migration
+   `0002` do not understand each other. In-flight work is recorded as cancelled.
 5. Check `/healthz`, run one request through each tool, read `/api/metrics`.
 6. Roll back by deploying the previous version; `alembic downgrade -1` only if the release
    added a migration and you have a backup.

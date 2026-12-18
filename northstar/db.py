@@ -60,6 +60,8 @@ class Execution(Base):
     idempotency_key: Mapped[str] = mapped_column(String(120), default="")
     summary: Mapped[str] = mapped_column(String(200), default="")
     error: Mapped[str] = mapped_column(String(500), default="")
+    input: Mapped[str] = mapped_column(Text, default="")  # what was asked, in full
+    result: Mapped[str] = mapped_column(Text, default="")  # the reply, so it can be read again later
     created_at: Mapped[str] = mapped_column(Stamp)
     updated_at: Mapped[str] = mapped_column(Stamp)
 

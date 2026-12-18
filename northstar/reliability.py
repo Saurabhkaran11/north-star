@@ -40,6 +40,8 @@ class RequestContext:
     sender: str = ""  # who sent the chat message (an agent address)
     owner: str = ""  # whose data this is: a web user, or the sender
     idempotency_key: str = ""
+    resumed: bool = False  # continuing an execution that was waiting for approval
+    outcome: str = "succeeded"  # the state a normal return leads to; a handler may set "awaiting_approval"
 
 
 _current: contextvars.ContextVar[RequestContext | None] = contextvars.ContextVar("northstar_request", default=None)
@@ -215,14 +217,14 @@ class Executions:
         self._tasks: dict[str, asyncio.Task] = {}
         self.boot = now_iso()  # anything created before this belongs to an earlier process
 
-    def start(self, ctx: RequestContext, *, kind: str, summary: str) -> str:
-        ctx.execution_id = new_id("x_")
+    def start(self, ctx: RequestContext, *, kind: str, summary: str, text: str = "", state: str = "running") -> str:
+        ctx.execution_id = ctx.execution_id or new_id("x_")
         self.repo.create_execution(
             {
                 "id": ctx.execution_id, "correlation_id": ctx.correlation_id, "agent": ctx.agent,
-                "kind": kind, "owner": ctx.owner, "sender": ctx.sender, "state": "running",
+                "kind": kind, "owner": ctx.owner, "sender": ctx.sender, "state": state,
                 "idempotency_key": ctx.idempotency_key, "summary": summary[:200],
-                "created_at": now_iso(), "updated_at": now_iso(), "error": "",
+                "created_at": now_iso(), "updated_at": now_iso(), "error": "", "input": text,
             }
         )
         self.event(ctx.execution_id, "received")
@@ -232,11 +234,12 @@ class Executions:
         if execution_id:
             self.repo.add_event({"execution_id": execution_id, "at": now_iso(), "kind": kind, "data": data})
 
-    def finish(self, execution_id: str, state: str, error: str = "") -> None:
+    def finish(self, execution_id: str, state: str, error: str = "", result: str = "") -> None:
         if state not in STATES:
             raise ValueError(f"unknown execution state {state!r}")
-        self.repo.update_execution(execution_id, {"state": state, "error": error[:500], "updated_at": now_iso()})
-        self.event(execution_id, state, **({"error": error[:500]} if error else {}))
+        self.repo.update_execution(execution_id, {"state": state, "error": error[:500], "updated_at": now_iso(), **({"result": result} if result else {})})
+        if state != "awaiting_approval":  # the Broker already recorded that step, with the plan's code
+            self.event(execution_id, state, **({"error": error[:500]} if error else {}))
         self._tasks.pop(execution_id, None)
 
     def track(self, execution_id: str, task: asyncio.Task) -> None:
@@ -255,15 +258,36 @@ class Executions:
                 cancelled.append(rec["id"])
         return cancelled
 
+    def cancel_one(self, execution_id: str) -> bool:
+        """Stop one execution, whatever it is waiting for. The caller has checked who is asking."""
+        task = self._tasks.get(execution_id)
+        if task and not task.done():
+            task.cancel()
+            return True  # the task records its own ending
+        if self.repo.claim_execution(execution_id, ("received", "awaiting_approval"), "cancelled"):
+            self.event(execution_id, "cancelled")
+            return True
+        return False
+
+    def _release_credits(self, rec: dict) -> None:
+        """A process that died mid-job could not give back what it had set aside."""
+        held: dict[str, int] = {}
+        for entry in self.repo.ledger_entries(execution_id=rec["id"]):
+            held[entry["agent_address"]] = held.get(entry["agent_address"], 0) + (entry["amount"] if entry["kind"] == "reserve" else -entry["amount"])
+        for address, amount in held.items():
+            if amount > 0:
+                self.repo.ledger_add({"execution_id": rec["id"], "owner": rec.get("owner", ""), "agent_address": address, "kind": "release", "amount": amount, "at": now_iso()})
+
     def recover_interrupted(self, agent: str) -> list[str]:
         """Call at start-up. Work that was running when the process died is marked interrupted
         and dead-lettered, never left looking alive."""
         ids = []
         for rec in self.repo.list_executions(agent=agent, state="running"):
-            if rec.get("created_at", "") >= self.boot:
-                continue  # started by this process (a request can arrive before start-up finishes)
+            if rec.get("updated_at", "") >= self.boot:
+                continue  # picked up by this process (a request can arrive before start-up finishes)
             self.repo.update_execution(rec["id"], {"state": "interrupted", "error": "process stopped mid-run", "updated_at": now_iso()})
             self.event(rec["id"], "interrupted")
+            self._release_credits(rec)
             self.repo.dead_letter({"execution_id": rec["id"], "correlation_id": rec["correlation_id"], "agent": agent, "reason": "interrupted by restart", "at": now_iso(), "summary": rec.get("summary", "")})
             ids.append(rec["id"])
         return ids

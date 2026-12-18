@@ -13,7 +13,8 @@ import hmac
 import time
 
 from uagents import Agent, Context, Model, Protocol
-from uagents_core.contrib.protocols.chat import ChatAcknowledgement, ChatMessage, chat_protocol_spec
+from uagents_core.contrib.protocols.chat import ChatAcknowledgement, ChatMessage, MetadataContent, TextContent, chat_protocol_spec
+from uagents_core.types import DeliveryStatus
 
 from . import observability
 from .chat import AgentCaller
@@ -34,6 +35,21 @@ class AskResponse(Model):
     ok: bool
     reply: str
     seconds: float
+
+
+class SubmitRequest(Model):
+    """Start, answer or cancel an execution the web app has already recorded."""
+
+    tool: str
+    text: str
+    execution_id: str
+    action: str = "run"  # "run" | "decide" | "cancel"
+    token: str = ""
+
+
+class SubmitResponse(Model):
+    ok: bool
+    error: str = ""
 
 
 def build_gateway(targets: dict[str, str], *, seed: str, timeout_s: float = ASK_TIMEOUT_S, token: str | None = None, **agent_kwargs) -> Agent:
@@ -69,6 +85,22 @@ def build_gateway(targets: dict[str, str], *, seed: str, timeout_s: float = ASK_
         if not probe.replied:
             return AskResponse(ok=False, reply=f"The agent did not answer ({probe.error}).", seconds=seconds)
         return AskResponse(ok=True, reply=probe.text, seconds=seconds)
+
+    @agent.on_rest_post("/submit-execution", SubmitRequest, SubmitResponse)
+    async def submit(ctx: Context, req: SubmitRequest) -> SubmitResponse:
+        """Hand the work over and return at once. Nothing waits here, so one person's slow
+        request never holds up another's; the result is read from storage."""
+        if token is not None and not hmac.compare_digest(req.token.encode(), token.encode()):
+            observability.metrics.inc("gateway_refused_total", reason="bad_token")
+            return SubmitResponse(ok=False, error="Request refused.")
+        address = targets.get(req.tool)
+        if address is None:
+            return SubmitResponse(ok=False, error=f"Unknown tool: {req.tool}")
+        metadata = {"x-execution-id": req.execution_id, "x-action": req.action}
+        status = await ctx.send(address, ChatMessage([TextContent(req.text), MetadataContent(metadata)]))
+        if status.status == DeliveryStatus.FAILED:
+            return SubmitResponse(ok=False, error="That agent is not running.")
+        return SubmitResponse(ok=True)
 
     agent.include(protocol)
     return agent

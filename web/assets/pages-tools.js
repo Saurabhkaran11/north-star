@@ -1,31 +1,40 @@
-// The three workspaces: Inspector, Listing Doctor, Broker.
+// The Inspector and Listing Doctor workspaces, and what the Broker page shares with them.
 import {
-  el, store, need, load, runTool, api, agents, agentName, can, band, BANDS, num, plural, when, ago,
-  badge, stateBadge, scoreLine, evidence, table, emptyState, errorState, skeleton, card, linkButton, field, validate,
-  copyButton, renderReply, receipt, progress, modal, toast, chips, download, csv,
+  el, store, need, runTool, act, confirmDialog, session, api, agents, agentName, can, BANDS, when,
+  badge, evidence, table, emptyState, errorState, skeleton, card, linkButton, field, validate,
+  copyButton, renderReply, progress, modal, toast, download, csv,
 } from "./core.js";
-import { demoBanner, exportButtons, historyTable, toolName } from "./pages-agents.js";
+import { demoBanner, exportButtons, historyTable } from "./pages-agents.js";
 
-const drafts = {
+export const drafts = {
   inspector: { address: "", claim: "", prompt: "", runs: 2, cases: 2, auto: false },
   doctor: { listing: "" },
-  broker: { need: "", budget: 40 },
+  broker: { need: "", budget: 40, review: true },
 };
+// What has been typed survives a reload of this tab.
+for (const [tool, saved] of Object.entries(session.kept("northstar-drafts") || {})) if (drafts[tool]) Object.assign(drafts[tool], saved);
+addEventListener("pagehide", () => session.keep("northstar-drafts", drafts));
 const doctorRuns = [];   // this browser session only
-const ui = { histQ: "", exState: "all", exTool: "all", prefilled: "" };
-const tabs = (base, items, current) => el("nav", { class: "tabs", "aria-label": "Sections of this workspace" }, items.map(([key, label]) => el("a", { href: `#/${base}${key ? "/" + key : ""}`, "aria-current": key === current ? "page" : null }, label)));
-const bind = (draft, key, control) => { control.addEventListener("input", () => { draft[key] = control.type === "checkbox" ? control.checked : control.value; }); return control; };
-const fresh = (iso, started) => new Date(iso).getTime() >= started - 2000;
-const noAsk = () => el("p", { class: "banner", role: "note" }, "Your role can view results but cannot run this tool. Ask an administrator for an operator key.");
-function samples(buttons) {
+const ui = { histQ: "", prefilled: "" };
+export const tabs = (base, items, current) => el("nav", { class: "tabs", "aria-label": "Sections of this workspace" }, items.map(([key, label]) => el("a", { href: `#/${base}${key ? "/" + key : ""}`, "aria-current": key === current ? "page" : null }, label)));
+export const bind = (draft, key, control) => { control.addEventListener("input", () => { draft[key] = control.type === "checkbox" ? control.checked : control.value; }); return control; };
+export const noAsk = () => el("p", { class: "banner", role: "note" }, "Your role can view results but cannot run this tool. Ask an administrator for an operator key.");
+export function samples(buttons) {
   if (!buttons.length) return null;
   return el("div", "samples", el("span", "muted small", "Fill in an example:"), buttons.map(([label, fill]) => el("button", { class: "btn sm", type: "button", onclick: fill }, label)));
 }
-function submitButton(tool, idle, busyLabel) {
+export function submitButton(tool, idle, busyLabel) {
   const busy = store.runs[tool]?.busy;
   return el("button", { class: "btn primary" + (busy ? " busy" : ""), type: "submit", disabled: busy || !can("agent:ask") }, busy ? busyLabel + "…" : idle);
 }
-function failed(answer) {
+/** A way out of a run that is taking too long, offered only when the server can really stop it. */
+export function stopButton(run) {
+  if (!run?.id || !store.data.background || !can("job:cancel")) return null;
+  return el("div", "row", el("button", { class: "btn sm", type: "button", onclick: async () => {
+    if (await confirmDialog({ title: "Stop this run?", text: "It ends now and gives no result. You can start it again at any time.", action: "Stop it" })) act(run.id, "cancel");
+  } }, "Stop"));
+}
+export function failed(answer) {
   return el("div", { class: "state-error", role: "alert" }, el("h3", {}, "No result"), el("p", {}, answer.reply), answer.correlation_id ? el("p", "small", `Reference ${answer.correlation_id}`) : null);
 }
 
@@ -34,6 +43,17 @@ const SUITES = "northstar-suites";
 const suites = () => { try { return JSON.parse(localStorage.getItem(SUITES) || "[]"); } catch { return []; } };
 const inspectorMessage = d => `${d.address.trim()}\nclaim: ${d.claim.trim()}\nruns: ${d.runs}\n` + (d.auto ? `cases: ${d.cases}` : `prompt: ${d.prompt.trim()}`);
 
+function askName() {
+  return new Promise(resolve => {
+    const name = el("input", { required: true, maxLength: 60, autocomplete: "off" });
+    let saved = null;
+    const form = el("form", { class: "stack", novalidate: true }, field("Suite name", name, { hint: "An existing suite with this name is replaced." }), el("div", "row", el("button", { class: "btn primary", type: "submit" }, "Save suite")));
+    const d = modal("Save this test as a suite", form);
+    form.addEventListener("submit", e => { e.preventDefault(); if (!validate(form)) return; saved = name.value.trim(); d.close(); });
+    d.addEventListener("close", () => resolve(saved));
+    name.focus();
+  });
+}
 export function inspector({ parts, query, rerender }) {
   const tab = parts[1] || "";
   const d = drafts.inspector;
@@ -89,17 +109,17 @@ export function inspector({ parts, query, rerender }) {
     el("div", "inline-fields", field("Runs of each message", runs, { hint: "2 or more measures consistency." }), field("Messages to write", cases, { hint: "Only when the Inspector writes them." })),
     can("agent:ask") ? null : noAsk(),
     el("div", "row", submitButton("inspector", "Run evaluation", "Evaluating"),
-      el("button", { class: "btn", type: "button", onclick: () => { const name = window.prompt("Name this suite"); if (!name) return; localStorage.setItem(SUITES, JSON.stringify([...suites().filter(s => s.name !== name), { name, claim: d.claim, prompt: d.prompt, runs: d.runs, cases: d.cases, auto: d.auto }])); toast(`Saved "${name}"`); } }, "Save as suite")));
+      el("button", { class: "btn", type: "button", onclick: async () => { const name = await askName(); if (!name) return; localStorage.setItem(SUITES, JSON.stringify([...suites().filter(s => s.name !== name), { name, claim: d.claim, prompt: d.prompt, runs: d.runs, cases: d.cases, auto: d.auto }])); toast(`Saved "${name}"`); } }, "Save as suite")));
   form.addEventListener("submit", e => { e.preventDefault(); if (store.runs.inspector?.busy || !validate(form)) return; runTool("inspector", inspectorMessage(d), { ...d, address: d.address.trim() }); });
 
   const run = store.runs.inspector, result = el("section", { class: "card stack", "aria-label": "Evaluation result" });
   result.append(el("h2", {}, "Result"));
   if (!run) result.append(el("p", "muted", "The scorecard appears here with the evidence behind every point. A test takes a few seconds for a fast agent and up to two minutes for one that never answers."));
-  else if (run.busy) result.append(progress(`Sending the test ${run.input.runs > 1 ? run.input.runs + " times" : "once"} and timing each reply.`, run.started));
+  else if (run.busy) result.append(progress(`Sending the test ${run.input.runs > 1 ? run.input.runs + " times" : "once"} and timing each reply.`, run.started), stopButton(run) || "", el("p", "muted small", "You can leave or reload this page. The test carries on."));
   else if (!run.answer.ok) result.append(failed(run.answer));
   else {
-    const c = store.data.scorecards[run.input.address];
-    if (c && fresh(c.created_at, run.started)) result.append(el("div", "stack fresh", evidence(c)), exportButtons({ name: agentName(c.address) }, c), el("a", { class: "link", href: "#/agents/" + c.address }, "Open this agent's profile and history"));
+    const c = run.view?.scorecard;
+    if (c) result.append(el("div", "stack fresh", evidence(c)), exportButtons({ name: agentName(c.address) }, c), el("a", { class: "link", href: "#/agents/" + c.address }, "Open this agent's profile and history"));
     else result.append(renderReply(run.answer.reply));
     result.append(el("p", "muted small", `Finished in ${run.answer.seconds.toFixed(1)}s.`));
   }
@@ -191,141 +211,9 @@ export function doctor({ parts, rerender }) {
   form.addEventListener("submit", async e => { e.preventDefault(); if (store.runs.doctor?.busy || !validate(form)) return; const text = d.listing.trim(); const a = await runTool("doctor", text, { listing: text }); if (a.ok) doctorRuns.push({ at: new Date().toISOString(), listing: text, reply: a.reply }); });
   const run = store.runs.doctor, result = el("section", { class: "card stack", "aria-label": "Rewritten listing" }, el("h2", {}, "Result"));
   if (!run) result.append(el("p", "muted", "The rewritten listing appears here beside your draft, with each claim marked as supported by a test, unsupported, or not testable."));
-  else if (run.busy) result.append(progress("Reading your listing and checking its claims.", run.started));
+  else if (run.busy) result.append(progress("Reading your listing and checking its claims.", run.started), stopButton(run) || "");
   else if (!run.answer.ok) result.append(failed(run.answer));
   else result.append(doctorResult(run.input.listing, run.answer.reply), el("p", "muted small", `Finished in ${run.answer.seconds.toFixed(1)}s.`));
   body.append(el("div", "grid split", form, result));
-  return base;
-}
-
-// ================================================================ Broker
-const EVENT_TEXT = {
-  received: () => "Request received", running: () => "Started",
-  planned: d => `Plan made: ${(d.hires || []).join(", ") || "no agent chosen"}${d.dropped ? `; ${d.dropped} not used` : ""}`,
-  agent_called: d => `${d.agent} ${d.replied ? "replied" : "did not reply"}${d.attempts > 1 ? ` after ${d.attempts} attempts` : ""}`,
-  alternative_selected: d => `${d.failed} failed, so ${d.alternative} was hired instead`,
-  awaiting_approval: d => `Waiting for approval of plan ${d.approval_id}`, plan_approved: d => `Plan ${d.approval_id} approved`, plan_rejected: d => `Plan ${d.approval_id} rejected`,
-  scored: d => `Scored ${Math.round(d.total)} (${d.replies} of ${d.runs} replies)`,
-  succeeded: () => "Finished", failed: d => `Failed${d.error ? ": " + d.error : ""}`, cancelled: () => "Cancelled", interrupted: () => "Interrupted by a restart",
-};
-function timeline(events) {
-  if (!events.length) return el("p", "muted small", "No steps recorded yet.");
-  return el("ol", "timeline", events.map(e => el("li", ["succeeded", "plan_approved"].includes(e.kind) || (e.kind === "agent_called" && e.data.replied) ? "ok" : ["failed", "cancelled", "plan_rejected"].includes(e.kind) || (e.kind === "agent_called" && !e.data.replied) ? "bad" : "",
-    el("span", "sr", ""), el("span", "wrap", (EVENT_TEXT[e.kind] || (() => e.kind.replace(/_/g, " ")))(e.data || {})), el("time", { dateTime: e.at }, new Date(e.at).toLocaleTimeString()))));
-}
-function executionDetail(id) {
-  const box = el("div", "stack", skeleton());
-  load("api/execution?id=" + encodeURIComponent(id), 0).then(({ value, error }) => {
-    if (error) return box.replaceChildren(errorState(error));
-    const x = value.execution, reserved = sum(value.ledger, "reserve"), paid = sum(value.ledger, "charge", "spend", "consume", "pay");
-    box.replaceChildren(el("dl", "kv", el("dt", {}, "Tool"), el("dd", {}, toolName(x.agent)), el("dt", {}, "Status"), el("dd", {}, stateBadge(x.state)), el("dt", {}, "Started"), el("dd", {}, when(x.created_at)),
-      el("dt", {}, "Took"), el("dd", {}, `${num((new Date(x.updated_at) - new Date(x.created_at)) / 1000, 1)}s`), el("dt", {}, "Reference"), el("dd", {}, el("code", {}, x.correlation_id || x.id)),
-      x.summary ? [el("dt", {}, "Request"), el("dd", {}, x.summary)] : null, x.error ? [el("dt", {}, "Error"), el("dd", {}, x.error)] : null),
-      el("h3", {}, "Steps"), timeline(value.events),
-      value.ledger.length ? [el("h3", {}, "Credit ledger"), table({ label: "Credit ledger for this execution", pageSize: 0, columns: [{ label: "Entry", cell: l => l.kind }, { label: "Agent", cell: l => agentName(l.agent_address) }, { label: "Credits", num: true, cell: l => l.amount }, { label: "When", cell: l => new Date(l.at).toLocaleTimeString() }], rows: value.ledger }), el("p", "muted small", `Reserved ${reserved}; charged ${paid}.`)] : null);
-  });
-  return box;
-}
-const sum = (ledger, ...kinds) => ledger.filter(l => kinds.some(k => l.kind.startsWith(k))).reduce((s, l) => s + Math.abs(l.amount), 0);
-function jobGraph(job) {
-  const nodes = (job.hires || []).map(h => el("div", "node " + (h.delivered ? "ok" : "bad"), el("b", {}, h.name), el("span", "small muted", `by ${h.creator}, ${h.price} credits`),
-    el("div", "row", h.delivered ? badge("Delivered", "pass") : badge("Not delivered", "fail"), h.attempts > 1 ? badge(`${h.attempts} attempts`, "warn") : null, h.replaces ? badge(`Replaced ${h.replaces}`, "") : null),
-    h.delivered ? null : el("span", "small wrap", h.status)));
-  return el("div", { class: "graph", role: "group", "aria-label": "How the job was split and merged" }, el("div", "node", el("b", {}, "Your need"), el("span", "small muted wrap", job.need.slice(0, 90))), el("div", "lane", nodes),
-    el("div", "node " + (job.answer ? "ok" : "bad"), el("b", {}, job.answer ? "One merged result" : "No result"), el("span", "small muted", `${job.hires.filter(h => h.delivered).length} of ${job.hires.length} parts delivered`)));
-}
-function budgetMeter(job, ledger) {
-  const reserved = ledger ? sum(ledger, "reserve") : null;
-  const used = el("i"); used.style.width = Math.min(100, 100 * job.spent / job.budget) + "%";
-  const held = el("i", "held"); held.style.width = reserved == null ? "0" : Math.min(100 - 100 * job.spent / job.budget, 100 * Math.max(0, reserved - job.spent) / job.budget) + "%";
-  return el("div", "stack tight", el("div", { class: "meter", role: "img", "aria-label": `${job.spent} of ${job.budget} credits consumed` }, used, held),
-    el("dl", "kv", el("dt", {}, "Budget"), el("dd", {}, `${job.budget} credits`), reserved == null ? null : [el("dt", {}, "Reserved for the plan"), el("dd", {}, `${reserved} credits`)], el("dt", {}, "Consumed"), el("dd", {}, `${job.spent} credits, for work that passed its check`), el("dt", {}, "Left"), el("dd", {}, `${job.budget - job.spent} credits`)));
-}
-function jobResult(job, execution) {
-  const detail = execution ? need("api/execution?id=" + execution.id, 60000) : null;
-  return el("div", "stack",
-    el("div", "row", !job.answer ? badge("Nothing delivered", "fail") : job.hires.some(h => !h.delivered) || job.unmet ? badge("Partly delivered", "warn") : badge("Delivered in full", "pass"), el("span", "muted small", `${job.hires.filter(h => h.delivered).length} of ${job.hires.length} hired agents passed the check`)),
-    job.answer ? el("div", "stack tight", el("h3", {}, "Final result"), renderReply(job.answer), el("div", "row", copyButton("Copy result", job.answer))) : el("p", { class: "banner error" }, "No agent delivered usable work, so there is no result and nothing was charged."),
-    el("h3", {}, "Execution graph"), jobGraph(job),
-    el("h3", {}, "Why these agents"), table({ label: "Agents hired and why", pageSize: 0, columns: [
-      { label: "Agent", cell: h => el("b", {}, h.name) }, { label: "Creator", cell: h => h.creator }, { label: "Test score", num: true, cell: h => (h.score == null ? "not tested" : Math.round(h.score)) },
-      { label: "Price", num: true, cell: h => h.price }, { label: "Attempts", num: true, cell: h => h.attempts ?? 1 }, { label: "Outcome", cell: h => el("span", "wrap", h.status) }], rows: job.hires }),
-    (job.dropped || []).length ? el("div", "stack tight", el("h3", {}, "Considered but not used"), el("ul", {}, job.dropped.map(x => el("li", "wrap", x)))) : null,
-    job.unmet ? el("p", "banner", "Not covered by any agent: " + job.unmet) : null,
-    el("h3", {}, "Budget"), budgetMeter(job, detail?.value?.ledger),
-    execution ? [el("h3", {}, "Steps"), detail?.value ? timeline(detail.value.events) : detail?.error ? errorState(detail.error) : skeleton()] : null,
-    el("h3", {}, "Receipt"), el("div", "jobs", receipt(job, "h4")),
-    el("div", "row no-print", el("button", { class: "btn sm", type: "button", onclick: () => download(`north-star-receipt-${job.created_at.slice(0, 19).replace(/[:T]/g, "-")}.json`, JSON.stringify(job, null, 2), "application/json") }, "Export receipt (JSON)"), el("button", { class: "btn sm", type: "button", onclick: () => print() }, "Print")));
-}
-let liveTimer = null;
-export function broker({ parts, rerender }) {
-  const tab = parts[1] || "", d = drafts.broker, data = store.data;
-  const body = el("div", "stack");
-  body.append(demoBanner(), tabs("broker", [["", "New job"], ["receipts", `Receipts${data.jobs.length ? " (" + data.jobs.length + ")" : ""}`], ["executions", "Executions"]], tab));
-  const base = { title: "Broker", lede: "Give it a need and a budget. It hires the best-scoring agents, checks their work, and returns one result with a receipt.", crumbs: [], body };
-  const ex = tab === "receipts" ? null : need("api/executions", store.runs.broker?.busy ? 1500 : 8000);
-  const executions = ex?.value?.executions || [];
-
-  if (tab === "receipts") {
-    body.append(data.jobs.length ? el("div", "jobs", [...data.jobs].reverse().map(j => receipt(j, "h2")))
-      : emptyState("The Broker has not run a job yet", "One receipt is kept per job: who was hired, who made them, and whether their work passed the check. Work that fails is not charged.", linkButton("Give it a job", "#/broker", "primary")));
-    return base;
-  }
-  if (tab === "executions") {
-    const states = ["all", ...new Set(executions.map(x => x.state))], tools = ["all", ...new Set(executions.map(x => x.agent))];
-    const out = el("div");
-    const draw = () => out.replaceChildren(table({ label: "Executions", pageSize: 15, sortBy: "Started", empty: "No execution matches these filters.", columns: [
-      { label: "Tool", sort: x => toolName(x.agent), cell: x => toolName(x.agent) }, { label: "Status", cell: x => stateBadge(x.state) },
-      { label: "Request", cell: x => el("span", "wrap", x.summary ? x.summary.slice(0, 80) : el("span", "muted", "not shown")) },
-      { label: "Took", num: true, sort: x => new Date(x.updated_at) - new Date(x.created_at), cell: x => `${num((new Date(x.updated_at) - new Date(x.created_at)) / 1000, 1)}s` },
-      { label: "Started", sort: x => x.created_at, cell: x => when(x.created_at) },
-      { label: "Detail", cell: x => el("button", { class: "link", type: "button", onclick: () => modal(`${toolName(x.agent)} execution`, executionDetail(x.id)) }, "Open") }],
-      rows: executions.filter(x => (ui.exState === "all" || x.state === ui.exState) && (ui.exTool === "all" || x.agent === ui.exTool)) }));
-    const pick = (key, options, label, name = v => v) => { const s = el("select", { onchange: e => { ui[key] = e.target.value; draw(); } }, options.map(o => el("option", { value: o, selected: ui[key] === o }, o === "all" ? "All" : name(o)))); return field(label, s); };
-    if (ex?.error) body.append(errorState(ex.error, rerender));
-    else if (!ex) body.append(skeleton());
-    else if (!executions.length) body.append(emptyState("No executions yet", "Every request to the Inspector, Listing Doctor or Broker is recorded here with its steps.", linkButton("Give the Broker a job", "#/broker", "primary")));
-    else { draw(); body.append(el("div", "toolbar", pick("exState", states, "Status", s => s.replace(/_/g, " ")), pick("exTool", tools, "Tool", toolName)), out); }
-    return base;
-  }
-
-  // New job
-  const needBox = bind(d, "need", el("textarea", { name: "need", required: true, rows: 4, maxLength: 3000, placeholder: "Launch my winter pop-up shop: a name, flyer text and an opening-week plan." }));
-  needBox.value = d.need;
-  const budget = bind(d, "budget", el("input", { name: "budget", type: "number", required: true, min: 1, max: 100000, value: d.budget }));
-  budget.addEventListener("change", rerender);
-  const listed = agents().filter(a => a.listed);
-  const form = el("form", { class: "card stack", novalidate: true, "aria-label": "New job" }, el("h2", {}, "Describe the job"),
-    samples(data.samples?.broker ? [["A pop-up shop launch", () => { Object.assign(d, data.samples.broker); rerender(); }]] : []),
-    field("What you need", needBox), field("Budget in credits", budget, { hint: "The plan never costs more than this, and you are charged only for work that passes its check." }),
-    can("agent:ask") ? null : noAsk(), el("div", "row", submitButton("broker", "Hire agents", "Hiring")));
-  form.addEventListener("submit", e => { e.preventDefault(); if (store.runs.broker?.busy || !validate(form)) return; runTool("broker", `${d.need.trim()} Budget: ${d.budget} credits`, { ...d }); });
-  const pool = el("section", "card flush", el("div", "card-head", el("h2", {}, "Agents the Broker can choose from"), el("p", "muted small", "The Broker picks by test score, price and fit. There is no manual override.")),
-    listed.length ? table({ label: "Agents available to hire", pageSize: 6, sortBy: "Score", columns: [
-      { label: "Agent", cell: a => el("a", { class: "title", href: "#/agents/" + a.address }, a.name) }, { label: "Score", sort: a => a.card?.total ?? -1, cell: a => scoreLine(a.card) },
-      { label: "Price", num: true, sort: a => a.price, cell: a => `${a.price} cr` }, { label: "Fits budget", cell: a => (a.price <= Number(d.budget) ? badge("Yes", "pass") : badge("Over budget", "fail")) }], rows: listed })
-      : el("div", { style: "padding:1.5rem" }, emptyState("The registry is empty", "The Broker can only hire agents listed in data/registry.json. Add the agents you bought, then test them with the Inspector.")));
-
-  const run = store.runs.broker, result = el("section", { class: "card stack", "aria-label": "Job result" }, el("h2", {}, "Result"));
-  clearTimeout(liveTimer);
-  if (!run) result.append(el("p", "muted", "The merged result, the agents hired and why, the budget and the receipt appear here."));
-  else if (run.busy) {
-    const live = executions.find(x => /broker/.test(x.agent) && fresh(x.created_at, run.started));
-    const detail = live ? need("api/execution?id=" + live.id, 1500) : null;
-    result.append(progress("Choosing agents within your budget, sending each its part, and checking what comes back.", run.started), el("h3", {}, "Live steps"), detail?.value ? timeline(detail.value.events) : el("p", "muted small", "Waiting for the first step."));
-    liveTimer = setTimeout(rerender, 1600);
-  } else if (!run.answer.ok) result.append(failed(run.answer));
-  else {
-    const job = [...data.jobs].reverse().find(j => fresh(j.created_at, run.started));
-    const execution = executions.find(x => /broker/.test(x.agent) && fresh(x.created_at, run.started));
-    const approval = run.answer.reply.match(/`approve (p_[0-9a-f]+)`/);
-    if (job) result.append(jobResult(job, execution));
-    else {
-      result.append(renderReply(run.answer.reply));
-      if (approval) result.append(el("div", "row", el("button", { class: "btn primary", type: "button", onclick: () => runTool("broker", "approve " + approval[1], { ...d }) }, "Approve this plan"), el("button", { class: "btn", type: "button", onclick: () => runTool("broker", "reject " + approval[1], { ...d }) }, "Reject")));
-    }
-    result.append(el("p", "muted small", `Finished in ${run.answer.seconds.toFixed(1)}s.`));
-  }
-  body.append(el("div", "grid split", el("div", "stack", form, pool), result));
   return base;
 }

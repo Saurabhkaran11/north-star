@@ -1,5 +1,16 @@
+# Runtime
 uagents>=0.27,<0.28
 anthropic>=2.22,<3
 pydantic>=2
+sqlalchemy>=2.1,<3
+alembic>=1.20,<2
+psycopg[binary]>=3.3,<4          # PostgreSQL driver; not needed for the file or SQLite backends
+opentelemetry-api>=1.46,<2
+opentelemetry-sdk>=1.46,<2
+# opentelemetry-exporter-otlp-proto-http>=1.46,<2   # add to send traces and metrics to a collector
+
+# Tests and checks
 pytest>=8
 pytest-asyncio>=1
+ruff>=0.17
+pip-audit>=2.10

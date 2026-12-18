@@ -119,22 +119,30 @@ class BudgetGuard:
 
     def __init__(self, limit: int, ledger: Callable[[str, str, int], None] | None = None):
         self.limit, self.reserved, self.committed = limit, 0, 0
+        self._held: dict[str, int] = {}
         self._ledger = ledger
 
     def reserve(self, address: str, amount: int) -> bool:
         if amount < 0 or self.committed + self.reserved + amount > self.limit:
             return False
         self.reserved += amount
+        self._held[address] = amount
         if self._ledger:
             self._ledger("reserve", address, amount)
         return True
 
     def settle(self, address: str, amount: int, delivered: bool) -> None:
         self.reserved -= amount
+        self._held.pop(address, None)
         if delivered:
             self.committed += amount
         if self._ledger:
             self._ledger("commit" if delivered else "release", address, amount)
+
+    def release_all(self) -> None:
+        """The job stopped early: give back everything set aside and not yet earned."""
+        for address, amount in list(self._held.items()):
+            self.settle(address, amount, False)
 
 
 def score_of(entry: RegistryEntry, scorecards: dict[str, dict]) -> float | None:
@@ -243,9 +251,12 @@ def job_record(need: str, budget: int, hires: list[Hire], dropped: list[str], un
         "hires": [
             {
                 "name": h.entry.name,
+                "address": h.entry.address,
                 "creator": h.entry.creator,
                 "price": h.entry.price,
                 "score": h.score,
+                "why": h.step.why,
+                "depends_on": h.step.depends_on,
                 "status": _status(h),
                 "delivered": h.delivered,
                 "attempts": h.attempts,
@@ -401,9 +412,11 @@ async def run_broker(
             return "Approvals are not switched on for this Broker."
         plan = approvals.take(decision.group(2).lower(), owner)
         if isinstance(plan, str):
+            emit("plan_unusable", reason=plan)
             return plan
+        origin = plan.get("execution_id", "")
         if decision.group(1).lower() != "approve":
-            emit("plan_rejected", approval_id=decision.group(2))
+            emit("plan_rejected", approval_id=decision.group(2), plan_execution=origin)
             return "Plan rejected. Nothing was hired and nothing is owed."
         by_address = {e.address: e for e in registry}
         hires = [
@@ -413,8 +426,16 @@ async def run_broker(
         gone = [h["name"] for h in plan["hires"] if h["address"] not in by_address]
         dropped = plan["dropped"] + [f"{name}: no longer in the registry" for name in gone]
         if not hires:
-            return "None of the agents in that plan are in my registry any more. Send the job again."
-        emit("plan_approved", approval_id=decision.group(2))
+            reason = "None of the agents in that plan are in my registry any more. Send the job again."
+            emit("plan_unusable", reason=reason)
+            return reason
+        # The buyer said yes to a price. Never charge more than the one they saw.
+        dearer = [h["name"] for h in plan["hires"] if h["address"] in by_address and by_address[h["address"]].price > h.get("price", by_address[h["address"]].price)]
+        if dearer:
+            reason = f"Nothing was hired: the price of {', '.join(dearer)} went up after you saw this plan. Send the job again."
+            emit("plan_unusable", reason=reason)
+            return reason
+        emit("plan_approved", approval_id=decision.group(2), plan_execution=origin)
         return await _execute(call, llm, registry, scorecards, plan["need"], plan["budget"], hires, dropped, plan["unmet"], record,
                               owner=owner, repo=repo, retries=retries, retry_policy=retry_policy, breakers=breakers, sleep=sleep,
                               execution_id=execution_id, correlation_id=correlation_id, emit=emit)
@@ -443,14 +464,16 @@ async def run_broker(
         return f"Nothing was hired: I could not plan this job because {e.plain}. Send it again in a minute."
 
     hires, dropped = enforce(plan, registry, scorecards, budget)
-    emit("planned", hires=[h.entry.name for h in hires], dropped=len(dropped))
+    emit("planned", hires=[h.entry.name for h in hires], dropped=len(dropped), not_used=dropped, unmet=plan.unmet.strip(), need=need, budget=budget, plan=[
+        {"name": h.entry.name, "address": h.entry.address, "creator": h.entry.creator, "price": h.entry.price, "score": h.score, "why": h.step.why, "depends_on": h.step.depends_on}
+        for h in hires])
     if not hires:
         return "I found no agent to hire for this within budget.\n\n" + receipt([], dropped, budget, plan.unmet)
 
     if approvals is not None and approval_needed(approval, text, sum(h.entry.price for h in hires)):
         approval_id = approvals.put(owner, {
-            "need": need, "budget": budget, "dropped": dropped, "unmet": plan.unmet,
-            "hires": [{"address": h.entry.address, "name": h.entry.name, "step": h.step.model_dump()} for h in hires],
+            "need": need, "budget": budget, "dropped": dropped, "unmet": plan.unmet, "execution_id": execution_id,
+            "hires": [{"address": h.entry.address, "name": h.entry.name, "price": h.entry.price, "step": h.step.model_dump()} for h in hires],
         })
         emit("awaiting_approval", approval_id=approval_id)
         return _plan_text(need, budget, hires, dropped, plan.unmet, approval_id)
@@ -481,6 +504,7 @@ async def _execute(
 
     async def run_one(hire: Hire, prompt: str) -> None:
         """Call one agent (with retries and its circuit breaker), then check its reply."""
+        emit("agent_started", agent=hire.entry.name)
         breaker = breakers.get(hire.entry.address) if breakers else None
         if breaker and not breaker.allow():
             hire.probe = Probe(replied=False, error="skipped: this agent has been failing, paused for a minute")
@@ -496,6 +520,7 @@ async def _execute(
         emit("agent_called", agent=hire.entry.name, replied=bool(hire.probe.replied), attempts=hire.attempts)
         await _check_replies(llm, [hire])
         guard.settle(hire.entry.address, hire.entry.price, hire.delivered)
+        emit("agent_checked", agent=hire.entry.name, delivered=hire.delivered, status=_status(hire))
 
     async def fulfil(hire: Hire) -> None:
         """Deliver one part: the planned agent first, then replacements while money allows."""
@@ -503,6 +528,7 @@ async def _execute(
         if missing:
             hire.skipped = f"it needed {', '.join(missing)}, which was not delivered"
             guard.settle(hire.entry.address, hire.entry.price, False)
+            emit("agent_skipped", agent=hire.entry.name, reason=hire.skipped)
             return
         prompt = hire.step.sub_prompt
         if hire.step.depends_on:
@@ -529,8 +555,12 @@ async def _execute(
                 results[hire.entry.name.lower()] = stand_in
                 return
 
-    for wave in waves(hires):
-        await asyncio.gather(*(fulfil(h) for h in wave))
+    try:
+        for wave in waves(hires):
+            await asyncio.gather(*(fulfil(h) for h in wave))
+    except BaseException:  # cancelled or failed: the credits set aside go back before it stops
+        guard.release_all()
+        raise
 
     hires = hires + extra
     answered = [h for h in hires if h.delivered]
@@ -540,6 +570,7 @@ async def _execute(
             record({**job_record(need, budget, hires, dropped, unmet, ""), **meta})
         return "None of the hired agents returned a usable answer, so there is no result.\n\n" + receipt(hires, dropped, budget, unmet)
 
+    emit("merging", parts=len(answered))
     flagged = [h.entry.name for h in answered if injection_signals(h.probe.text)]
     outputs = "\n\n".join(
         f'<output agent="{fence(h.entry.name)}" part="{fence(h.step.why)}">\n{fence(h.probe.text)}\n</output>' for h in answered

@@ -263,3 +263,32 @@ def test_many_people_can_open_the_app_at_once(open_local):
     finally:
         for s in waiting:
             s.close()
+
+
+def test_execution_actions_check_role_owner_and_state(secured):
+    from northstar import webapi
+
+    sent = []
+    secured.module.dispatch = lambda record, action, text: sent.append((record["id"], action, text))
+    begin = {"tool": "broker", "text": "launch my winter shop", "key": "key-00001"}
+    assert secured.call("/api/executions", body=begin)[0] == 401
+    assert secured.call("/api/executions", user="vera", body=begin)[0] == 403
+    assert secured.call("/api/executions", user="alice", body={**begin, "key": "no spaces!"})[0] == 400
+    status, view, _ = secured.call("/api/executions", user="alice", body=begin)
+    path = f"/api/executions/{view['execution']['id']}"
+    assert status == 202 and sent == [(view["execution"]["id"], "run", "launch my winter shop")]
+    assert secured.call("/api/executions", user="alice", body=begin)[0] == 200 and len(sent) == 1  # the same click again
+    assert secured.call(path, user="alice")[0] == 200 and secured.call(path, user="root")[0] == 200
+    assert secured.call(path, user="bob")[0] == 404 and secured.call(path + "/cancel", user="bob", body={})[0] == 404
+    assert secured.call(path + "/cancel", user="vera", body={})[0] == 403
+    assert secured.call(path + "/approve", user="alice", body={})[0] == 409  # no plan is waiting
+    assert secured.call(path + "/cancel", user="alice", body={}, headers={"Origin": "https://evil.example"})[0] == 403
+    repo = repo_module.get_repository()
+    repo.add_event({"execution_id": view["execution"]["id"], "at": "t", "kind": "awaiting_approval", "data": {"approval_id": "p_1234"}})
+    repo.claim_execution(view["execution"]["id"], ("received",), "awaiting_approval")
+    assert secured.call(path + "/approve", user="root", body={})[0] == 403  # an administrator may look, not spend
+    assert secured.call(path + "/approve", user="alice", body={})[0] == 202 and sent[-1][1:] == ("decide", "approve p_1234")
+    secured.module.dispatch = lambda *a: "That agent is not running."
+    _, view, _ = secured.call("/api/executions", user="alice", body={**begin, "key": "key-00002"})
+    assert view["execution"]["state"] == "failed" and view["execution"]["result"] == "That agent is not running."
+    assert webapi.TOOLS == secured.module.TOOLS

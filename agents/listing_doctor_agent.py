@@ -4,16 +4,14 @@ from __future__ import annotations
 
 import os
 
-import asyncio
-
-from northstar import config, reliability
+from northstar import config
 from northstar.chat import make_chat_agent
-from northstar.listing_doctor import rewrite_listing
-from northstar.llm import LLM, LLMError, default_llm
-from northstar.runtime import Services, audit, build_services
+from northstar.handlers import AGENT_NAMES, doctor_handler
+from northstar.llm import LLM, default_llm
+from northstar.runtime import Services, build_services
 
 KEY = "doctor"
-NAME = "northstar-listing-doctor"
+NAME = AGENT_NAMES[KEY]
 PORT = 8102
 DESCRIPTION = (
     "Paste your marketplace listing. Get a clearer title, one-line job and a test prompt "
@@ -25,23 +23,11 @@ def build(seed: str | None = None, mailbox: bool | None = None, llm: LLM | None 
           services: Services | None = None, trusted_gateways: set[str] | None = None):
     llm = llm or default_llm()
     services = services or build_services()
-    repo = services.repo
-
-    async def handle(text: str, call) -> str:
-        owner = reliability.current().owner
-        try:
-            scorecards = await asyncio.to_thread(repo.latest_scorecards)
-            reply = await rewrite_listing(llm, text, scorecards, repo=repo, owner=owner)
-        except LLMError as e:
-            return f"Your listing is unchanged: {e.plain}. Send it again in a minute."
-        audit(repo, "listing.rewritten", target=owner)
-        return reply
-
     return make_chat_agent(
         name=NAME,
         seed=seed or config.seed_for(KEY),
         port=PORT,
-        handler=handle,
+        handler=doctor_handler(services, llm),
         description=DESCRIPTION,
         readme_path=str(config.REPO_ROOT / "agents" / "readmes" / "doctor.md"),
         handle=os.environ.get("NORTHSTAR_DOCTOR_HANDLE", "northstar-doctor"),

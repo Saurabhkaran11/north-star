@@ -68,12 +68,14 @@ class Repository(Protocol):
     def load_jobs(self, owner: str | None = None) -> list[dict]: ...
     def create_execution(self, rec: dict) -> None: ...
     def update_execution(self, execution_id: str, changes: dict) -> None: ...
+    def claim_execution(self, execution_id: str, from_states: tuple[str, ...], to_state: str) -> bool: ...
     def get_execution(self, execution_id: str) -> dict | None: ...
     def list_executions(self, owner: str | None = None, agent: str | None = None, state: str | None = None, limit: int = 200) -> list[dict]: ...
     def add_event(self, event: dict) -> None: ...
     def events(self, execution_id: str) -> list[dict]: ...
     def idem_get(self, key: str) -> dict | None: ...
     def idem_put(self, key: str, value: dict) -> None: ...
+    def idem_claim(self, key: str, value: dict) -> dict | None: ...
     def add_listing_version(self, key: str, owner: str, data: dict) -> int: ...
     def listing_versions(self, key: str) -> list[dict]: ...
     def ledger_add(self, entry: dict) -> None: ...
@@ -174,7 +176,23 @@ class JsonRepository:
         return jobs if owner is None else [j for j in jobs if j.get("owner", "") == owner]
 
     # executions
+    # The request and reply texts sit in their own, smaller file: the list is read often and
+    # rewritten on every change, and should not carry them.
+    BODIES = ("input", "result")
+
+    def _save_bodies(self, execution_id: str, rec: dict) -> dict:
+        bodies = {k: rec[k] for k in self.BODIES if rec.get(k)}
+        if bodies:
+            with self._locked("execution_bodies"):
+                saved = self._read("execution_bodies", {})
+                saved[execution_id] = {**saved.get(execution_id, {}), **bodies}
+                for old in list(saved)[: max(0, len(saved) - 300)]:
+                    saved.pop(old)
+                self._write("execution_bodies", saved)
+        return {k: v for k, v in rec.items() if k not in self.BODIES}
+
     def create_execution(self, rec: dict) -> None:
+        rec = self._save_bodies(rec["id"], rec)
         with self._locked("executions"):
             items = self._read("executions", {})
             items[rec["id"]] = rec
@@ -185,14 +203,25 @@ class JsonRepository:
             self._write("executions", items)
 
     def update_execution(self, execution_id: str, changes: dict) -> None:
+        changes = self._save_bodies(execution_id, changes)
         with self._locked("executions"):
             items = self._read("executions", {})
             if execution_id in items:
                 items[execution_id].update(changes)
                 self._write("executions", items)
 
+    def claim_execution(self, execution_id: str, from_states: tuple[str, ...], to_state: str) -> bool:
+        with self._locked("executions"):
+            items = self._read("executions", {})
+            if items.get(execution_id, {}).get("state") not in from_states:
+                return False
+            items[execution_id].update(state=to_state, updated_at=_now())
+            self._write("executions", items)
+            return True
+
     def get_execution(self, execution_id: str) -> dict | None:
-        return self._read("executions", {}).get(execution_id)
+        rec = self._read("executions", {}).get(execution_id)
+        return None if rec is None else {"input": "", "result": "", **rec, **self._read("execution_bodies", {}).get(execution_id, {})}
 
     def list_executions(self, owner=None, agent=None, state=None, limit=200) -> list[dict]:
         rows = [
@@ -219,6 +248,15 @@ class JsonRepository:
             for old in list(items)[: max(0, len(items) - 2000)]:
                 items.pop(old)
             self._write("idempotency", items)
+
+    def idem_claim(self, key: str, value: dict) -> dict | None:
+        with self._locked("idempotency"):
+            items = self._read("idempotency", {})
+            if key in items:
+                return items[key]
+            items[key] = value
+            self._write("idempotency", items)
+            return None
 
     # listing versions
     def add_listing_version(self, key: str, owner: str, data: dict) -> int:
@@ -369,9 +407,17 @@ class SqlRepository:
                 for key, value in changes.items():
                     setattr(row, key, value)
 
+    def claim_execution(self, execution_id: str, from_states: tuple[str, ...], to_state: str) -> bool:
+        from sqlalchemy import update
+
+        E = self.db.Execution
+        with self._tx() as s:  # one statement, so only one caller can make the change
+            done = s.execute(update(E).where(E.id == execution_id, E.state.in_(from_states)).values(state=to_state, updated_at=_now()))
+            return done.rowcount == 1
+
     @staticmethod
-    def _exec_dict(row) -> dict:
-        return {c.name: getattr(row, c.name) for c in row.__table__.columns}
+    def _exec_dict(row, skip: tuple[str, ...] = ()) -> dict:
+        return {c.name: getattr(row, c.name) for c in row.__table__.columns if c.name not in skip}
 
     def get_execution(self, execution_id: str) -> dict | None:
         with self._tx() as s:
@@ -380,14 +426,15 @@ class SqlRepository:
 
     def list_executions(self, owner=None, agent=None, state=None, limit=200) -> list[dict]:
         from sqlalchemy import select
+        from sqlalchemy.orm import defer
 
         E = self.db.Execution
-        query = select(E).order_by(E.created_at.desc()).limit(limit)
+        query = select(E).options(defer(E.input), defer(E.result)).order_by(E.created_at.desc()).limit(limit)
         for column, value in ((E.owner, owner), (E.agent, agent), (E.state, state)):
             if value is not None:
                 query = query.where(column == value)
         with self._tx() as s:
-            return [self._exec_dict(r) for r in s.scalars(query)]
+            return [self._exec_dict(r, skip=("input", "result")) for r in s.scalars(query)]
 
     def add_event(self, event: dict) -> None:
         with self._tx() as s:
@@ -410,6 +457,16 @@ class SqlRepository:
             row = s.get(self.db.IdempotencyKey, key) or self.db.IdempotencyKey(key=key)
             row.state, row.reply, row.at = value["state"], value.get("reply"), value["at"]
             s.add(row)
+
+    def idem_claim(self, key: str, value: dict) -> dict | None:
+        from sqlalchemy.exc import IntegrityError
+
+        try:
+            with self._tx() as s:
+                s.add(self.db.IdempotencyKey(key=key, state=value["state"], reply=value.get("reply"), at=value["at"]))
+            return None
+        except IntegrityError:  # someone else holds it
+            return self.idem_get(key)
 
     def add_listing_version(self, key: str, owner: str, data: dict) -> int:
         from sqlalchemy import func, select

@@ -149,9 +149,10 @@ What the failures show:
 1. **A wrong answer can still pass.** An agent claiming to add correctly replied 793 to
    417 + 386. The grader correctly marked "does not match the claim", but the rubric only
    removes 12 of 40 quality marks for that, so the agent would score 88 and be listed as
-   passing. This is a weakness in the rubric, not in the upgrade, and it was not changed
-   because the scoring framework was to be preserved. Recommended: a reply that fails
-   "matches the claim" cannot be rated above "mixed" (below 70).
+   passing. **Fixed afterwards, with the owner's approval:** a card with any
+   graded reply that fails "matches the claim" is now held at 69, just under the pass
+   mark; the four measurements are left as measured
+   (`test_a_wrong_answer_cannot_be_listed_as_passing`, and the live case now passes).
 2. **Broker results vary between runs.** The planner words its request differently each
    time, and the delivery check sometimes rejects the fixed sample reply (for example a
    single shop name when the planner asked for options). In one run it also rejected the

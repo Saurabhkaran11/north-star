@@ -53,6 +53,9 @@ agents it may hire. Scores come from `data/scorecards.json`, which the Inspector
 | Quality | 40 | Claude grades four checks; nothing is awarded if the reply is off task |
 | Consistency | 15 | Same structure and similar length across the two runs |
 
+An agent whose reply does not deliver what its listing claims is held at 69, just under
+the pass mark, however fast and tidy the reply was.
+
 The rubric is code in [northstar/scoring.py](northstar/scoring.py); the grader's
 instructions are in [northstar/prompts.py](northstar/prompts.py). If the grader itself is
 unavailable, the scorecard says "quality not graded" instead of showing a zero.

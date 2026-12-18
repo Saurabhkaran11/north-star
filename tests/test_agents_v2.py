@@ -62,6 +62,19 @@ async def test_contradicting_replies_lose_consistency_marks():
     assert card.parts["consistency"] == 15 and card.total == 100
 
 
+async def test_a_wrong_answer_cannot_be_listed_as_passing():
+    """Found by the live evaluation: 793 for 417 + 386 scored 88."""
+    wrong = JudgeVerdict(addresses_prompt=True, matches_claim=False, substantive=True, free_of_errors=True, reason="793 is not the sum")
+    card = await inspect(replies("793", "793"), FakeLLM({"JudgeVerdict": lambda s, u: wrong.model_dump()}), InspectRequest(ADDR_A, "Adds correctly", "417 + 386?"))
+    assert sum(card.parts.values()) == 88 and card.total == 69  # measurements unchanged, total held below the pass mark
+    assert scoring.verdict_line(card.total) != scoring.verdict_line(100)
+    assert any("Score held at 69: 2 of 2" in n for n in card.notes) and "Score held at 69" in card.to_text()
+    right = await inspect(replies("803", "803"), FakeLLM({"JudgeVerdict": lambda s, u: GOOD.model_dump()}), InspectRequest(ADDR_A, "Adds correctly", "417 + 386?"))
+    assert right.total == 100 and not any("held" in n for n in right.notes)
+    low = scoring.build_scorecard(address=ADDR_A, claim="c", test_prompt="p", probes=[Probe(True, 50, "x"), Probe(False, error="t")], verdict=wrong, graded=True, reason="r")
+    assert low.total == sum(low.parts.values()) < 69 and low.notes == []  # the cap never raises or annotates a low score
+
+
 async def test_identical_replies_need_no_consistency_call():
     llm = FakeLLM({"JudgeVerdict": lambda s, u: GOOD.model_dump()})
     card = await inspect(replies("same", "same"), llm, InspectRequest(ADDR_A, "c", "p"))

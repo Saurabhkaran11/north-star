@@ -1,6 +1,6 @@
 // The Inspector and Listing Doctor workspaces, and what the Broker page shares with them.
 import {
-  el, store, need, runTool, act, confirmDialog, session, api, agents, agentName, can, BANDS, when,
+  el, store, need, runTool, act, confirmDialog, session, api, agents, agentName, can, BANDS, when, secs,
   badge, evidence, table, emptyState, errorState, skeleton, card, linkButton, field, validate,
   copyButton, renderReply, progress, modal, toast, download, csv,
 } from "./core.js";
@@ -121,7 +121,7 @@ export function inspector({ parts, query, rerender }) {
     const c = run.view?.scorecard;
     if (c) result.append(el("div", "stack fresh", evidence(c)), exportButtons({ name: agentName(c.address) }, c), el("a", { class: "link", href: "#/agents/" + c.address }, "Open this agent's profile and history"));
     else result.append(renderReply(run.answer.reply));
-    result.append(el("p", "muted small", `Finished in ${run.answer.seconds.toFixed(1)}s.`));
+    result.append(el("p", "muted small", `Finished in ${secs(run.answer.seconds)}.`));
   }
   body.append(el("div", "grid split", form, result));
   return base;
@@ -213,7 +213,7 @@ export function doctor({ parts, rerender }) {
   if (!run) result.append(el("p", "muted", "The rewritten listing appears here beside your draft, with each claim marked as supported by a test, unsupported, or not testable."));
   else if (run.busy) result.append(progress("Reading your listing and checking its claims.", run.started), stopButton(run) || "");
   else if (!run.answer.ok) result.append(failed(run.answer));
-  else result.append(doctorResult(run.input.listing, run.answer.reply), el("p", "muted small", `Finished in ${run.answer.seconds.toFixed(1)}s.`));
+  else result.append(doctorResult(run.input.listing, run.answer.reply), el("p", "muted small", `Finished in ${secs(run.answer.seconds)}.`));
   body.append(el("div", "grid split", form, result));
   return base;
 }

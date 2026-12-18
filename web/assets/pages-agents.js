@@ -1,8 +1,8 @@
 // Overview, Marketplace, Agents, an agent's profile, and comparison.
 import {
-  el, store, need, agents, band, BANDS, RANGES, inRange, mean, num, plural, when, ago, day, shortAddr, LIVE,
+  el, store, need, agents, band, BANDS, RANGES, inRange, mean, num, secs, plural, when, ago, day, shortAddr, LIVE,
   badge, statusBadge, stateBadge, stateName, agentName, scoreLine, evidence, agentCard, table, emptyState, errorState, skeleton, card, linkButton, icon,
-  segmented, chips, field, metrics, pager, copyButton, download, WEIGHTS, PART_LABELS, toast, modal,
+  segmented, chips, field, metrics, pager, source, copyButton, download, WEIGHTS, PART_LABELS, toast, modal,
 } from "./core.js";
 import { lineChart, stackChart, runChart, sparkline, buckets } from "./charts.js";
 
@@ -16,7 +16,6 @@ export const runHref = x => (/broker/.test(x.agent) ? "#/broker/job/" + encodeUR
 /** What a run was about. An evaluation is recorded under an address, which says little to a reader. */
 export const about = x => { const address = (x.summary || "").match(/^agent1[a-z0-9]+/)?.[0]; return address ? `Test of ${agentName(address)}` : x.summary || "No summary was recorded."; };
 export const toneOf = x => (x.state === "succeeded" ? "ok" : x.state === "failed" ? "bad" : "other");
-const seconds = s => (s == null ? "n/a" : s < .1 ? "under 0.1s" : `${num(s, 1)}s`);
 /** The server returns the newest 100 executions, so counts stop there. Say so when they do. */
 export const capped = runs => runs.length >= 100;
 /** Past tests of one agent, newest first. */
@@ -69,7 +68,7 @@ export function overview({ rerender }) {
     el("section", "card flush", el("div", "card-head spread", el("div", {}, el("h2", {}, "Agent health"), el("p", {}, "Lowest scores first, from each agent's latest test.")), el("a", { class: "link", href: "#/agents" }, "All agents")),
       table({ label: "Agent health", pageSize: 6, empty: "No agent is known yet.", rows: health, columns: [
         { label: "Agent", cell: a => el("a", { class: "title", href: "#/agents/" + a.address }, a.name) }, { label: "Status", cell: statusBadge }, { label: "Score", cell: a => scoreLine(a.card) },
-        { label: "Since last test", cell: a => (a.card ? change(a.card, historyOf(a.address)[1]) : "") }, { label: "Reply", num: true, cell: a => (a.card ? (a.card.median_latency_s == null ? "none" : seconds(a.card.median_latency_s)) : "") }] }))),
+        { label: "Since last test", cell: a => (a.card ? change(a.card, historyOf(a.address)[1]) : "") }, { label: "Reply", num: true, cell: a => (a.card ? (a.card.median_latency_s == null ? "none" : secs(a.card.median_latency_s)) : "") }] }))),
     el("section", "card flush", el("div", "card-head spread", el("h2", {}, "Recent activity"), el("a", { class: "link", href: "#/broker/executions" }, "All executions")),
       !ex ? el("div", "pad", skeleton()) : runs.length ? el("ul", "activity", runs.slice(0, 6).map(x => el("li", {}, el("div", "spread", el("a", { class: "title", href: runHref(x) }, toolName(x.agent)), el("time", { class: "muted small", dateTime: x.created_at, title: when(x.created_at) }, ago(x.created_at))),
         el("p", "muted small clip", about(x)), stateBadge(x.state)))) : el("p", "pad muted", "No executions in this period."))));
@@ -181,7 +180,7 @@ export function agentList() {
 export function reportMarkdown(a, c) {
   return [`# North Star evaluation: ${a.name}`, "", `Agent: ${c.address}`, `Tested: ${c.created_at}`, `Score: ${Math.round(c.total)}/${c.graded === false ? 60 : 100} (${c.graded === false ? "quality not graded" : band(c.total).label})`, "",
     ...Object.keys(WEIGHTS).map(k => `- ${PART_LABELS[k]}: ${num(c.parts[k], 1)} of ${WEIGHTS[k]}`), "", `Why: ${c.reason}`, `Listing claims: ${c.claim}`, `Test message: ${c.test_prompt || "(written from the claim)"}`,
-    `Replies: ${c.replies} of ${c.runs}; median reply ${c.median_latency_s == null ? "n/a" : c.median_latency_s.toFixed(1) + "s"}`,
+    `Replies: ${c.replies} of ${c.runs}; median reply ${c.median_latency_s == null ? "n/a" : secs(c.median_latency_s)}`,
     ...(c.cases || []).map(k => `- Case: ${k.prompt} | answered ${k.replies}/${k.runs} | quality ${k.quality ?? "not graded"}`),
     ...(c.notes || []).map(n => `Note: ${n}`), ...(c.flags || []).map(f => `Warning: ${f}`), "", "Quality is an automated opinion from a language model, not a guarantee."].join("\n");
 }
@@ -200,70 +199,90 @@ export function historyTable(cards, nameOf) {
       { label: "Tested", sort: c => c.created_at, cell: c => when(c.created_at) },
       { label: "Score", sort: c => c.total, cell: c => scoreLine(c) },
       { label: "Verdict", cell: c => (c.graded === false ? badge("Quality not graded", "warn") : badge(band(c.total).label, band(c.total).badge)) },
+      { label: "Since the test before", cell: c => { const all = historyOf(c.address); return change(c, all[all.findIndex(o => o.created_at === c.created_at) + 1]); } },
       { label: "Answered", num: true, cell: c => `${c.replies} of ${c.runs}` },
-      { label: "Median reply", num: true, sort: c => c.median_latency_s ?? Infinity, cell: c => (c.median_latency_s == null ? "none" : `${c.median_latency_s.toFixed(1)}s`) },
+      { label: "Median reply", num: true, sort: c => c.median_latency_s ?? Infinity, cell: c => (c.median_latency_s == null ? "none" : secs(c.median_latency_s)) },
       { label: "Evidence", cell: c => el("button", { class: "link", type: "button", onclick: () => modal("Evaluation, " + when(c.created_at), el("div", "stack", evidence(c), exportButtons({ name: nameOf ? nameOf(c.address) : "agent" }, c))) }, "Open") },
     ], rows: cards,
   });
 }
 
+/** The hires of one agent across all jobs. Matched by address: two agents can share a name. */
+const hiresOf = a => store.data.jobs.flatMap(j => (j.hires || []).filter(h => (h.address ? h.address === a.address : h.name === a.name)).map(h => ({ ...h, job: j }))).reverse();
+const paid = hires => hires.filter(h => h.delivered).reduce((n, h) => n + h.price, 0);
+
 export function profile({ parts, rerender }) {
-  const address = parts[1], a = agents().find(x => x.address === address);
-  const crumbs = [{ label: "Agents", href: "#/agents" }];
+  const address = parts[1], a = agents().find(x => x.address === address), crumbs = [{ label: "Agents", href: "#/agents" }];
   if (!a) return { title: "Agent not found", crumbs, body: emptyState("No agent with that address", "It may not have been tested yet. Check the address, or test it now.", linkButton("Test this address", "#/inspector?address=" + encodeURIComponent(address || ""), "primary")) };
-  const hist = need("/api/history");
-  const cards = historyOf(address);
-  const jobs = store.data.jobs.filter(j => (j.hires || []).some(h => h.name === a.name));
-  const body = el("div", "stack");
-  const facts = el("dl", "kv");
-  facts.append(el("dt", {}, "Address"), el("dd", {}, el("code", {}, a.address), " ", copyButton("Copy", a.address, "link")));
-  if (a.listed) facts.append(el("dt", {}, "Creator"), el("dd", {}, a.creator || "Not stated"), el("dt", {}, "Price"), el("dd", {}, a.price === 0 ? "Free" : `${num(a.price)} credits`), el("dt", {}, "Capability"), el("dd", {}, a.capability || "Not stated"));
-  else facts.append(el("dt", {}, "Marketplace"), el("dd", {}, "Not listed for hire. It has only been tested."));
-  facts.append(el("dt", {}, "Tests on record"), el("dd", {}, hist ? String(cards.length) : "…"), el("dt", {}, "Last verified"), el("dd", {}, a.card ? when(a.card.created_at) : "Never"));
-  if (a.tags.length) facts.append(el("dt", {}, "Tags"), el("dd", {}, el("span", "tags", a.tags.map(t => el("span", "tag", t)))));
-  body.append(el("div", "grid split", card("About this agent", el("div", "row", statusBadge(a), a.listed ? badge("Listed for hire", "plain") : null), facts),
-    card("Latest evaluation", a.card ? [evidence(a.card), exportButtons(a, a.card)] : emptyState("Not tested yet", "This agent has no score. Send it a test message to find out whether it does what its listing says.", linkButton("Test it now", "#/inspector?address=" + a.address, "primary")))));
-  if (a.card) {
-    const trend = [...cards].reverse().map(c => ({ x: day(c.created_at), y: c.total }));
+  const hist = need("/api/history"), cards = historyOf(address), hires = hiresOf(a), delivered = hires.filter(h => h.delivered), c = a.card, body = el("div", "stack");
+  const others = agents().filter(o => o.address !== address && o.card);
+  body.append(el("div", "row", statusBadge(a), a.listed ? badge("For hire", "plain") : badge("Not for hire", "plain"), el("code", "small", shortAddr(a.address)), copyButton("Copy address", a.address, "link small")));
+
+  const sent = cards.reduce((n, t) => n + t.runs, 0), got = cards.reduce((n, t) => n + t.replies, 0), replyTimes = cards.map(t => t.median_latency_s).filter(t => t != null);
+  if (c || hires.length) body.append(metrics([
+    { title: "Tests on record", items: [
+      { label: "Tests", value: hist ? num(cards.length) : "…", help: "The server keeps up to 20 tests for each agent." },
+      { label: "Messages answered", value: sent ? `${num(100 * got / sent)}%` : "n/a", unit: sent ? ` ${got} of ${sent}` : "", help: "Replies received within the time limit, over every test on record." },
+      { label: "Typical reply", value: replyTimes.length ? (median(replyTimes) < .1 ? "<0.1" : num(median(replyTimes), 1)) : "n/a", unit: replyTimes.length ? "s" : "", help: "The middle of the median reply times of all tests." }] },
+    { title: "Work for the Broker", items: [
+      { label: "Times hired", value: num(hires.length), help: "How often the Broker picked this agent for part of a job." },
+      { label: "Passed the check", value: hires.length ? `${num(100 * delivered.length / hires.length)}%` : "n/a", unit: hires.length ? ` ${delivered.length} of ${hires.length}` : "", help: "The Broker checks every reply before paying for it." },
+      { label: "Credits earned", value: num(paid(hires)), help: "Paid only for work that passed its check." }] }]));
+
+  const says = el("dl", "kv");
+  says.append(el("dt", {}, "Does"), el("dd", {}, a.capability || "Not listed for hire, so there is no listing to show."));
+  if (a.listed) says.append(el("dt", {}, "Price"), el("dd", {}, a.price === 0 ? "Free" : plural(a.price, "credit") + " a task"), el("dt", {}, "Creator"), el("dd", {}, a.creator || "Not stated"));
+  if (c?.claim && c.claim !== a.capability) says.append(el("dt", {}, "Claim it was tested on"), el("dd", {}, c.claim));
+  if (a.tags.length) says.append(el("dt", {}, "Words it uses"), el("dd", {}, el("span", "tags", a.tags.map(t => el("span", "tag", t)))));
+  const tests = c?.graded === false ? "Its latest test could not grade quality, so this claim is only partly checked." : a.verified ? "Its latest test supports the claim it was tested on." : c ? "Its latest test does not support the claim it was tested on." : "Nobody has tested this yet.";
+  body.append(el("div", "grid split",
+    el("div", "stack", card("What the creator says", el("div", "row", source("creator")), says, el("p", a.verified ? "note-ok" : "note-warn", tests)),
+      others.length ? card("Compare it", el("p", "muted", "See the same measurements side by side with another tested agent."), compareWith(a, others)) : null),
+    c ? card("What its latest test found", el("div", "row", source("measured"), source("model")), evidence(c), exportButtons(a, c))
+      : card("What testing found", emptyState("Not tested yet", "This agent has no score. Send it a test message to find out whether it does what its listing says.", linkButton("Test it now", "#/inspector?address=" + a.address, "primary")))));
+  if (c) {
+    const points = [...cards].reverse();
     body.append(el("div", "grid two",
-      card("Score over time", hist ? lineChart(trend, { label: "Score by test", max: 100 }) : skeleton(true)),
-      card("Reply time", hist ? lineChart([...cards].reverse().filter(c => c.median_latency_s != null).map(c => ({ x: day(c.created_at), y: c.median_latency_s })), { label: "Median reply time by test", unit: "s" }) : skeleton(true))));
-    body.append(el("section", "stack", el("h2", {}, "Evaluation history"), hist?.error ? errorState(hist.error, rerender) : hist ? historyTable(cards) : skeleton()));
+      card("Score, test by test", hist ? lineChart(points.map(t => ({ x: day(t.created_at), title: when(t.created_at), y: t.total, note: t.graded === false ? "of 60, quality not graded" : "of 100" })), { label: "Score of each test", max: 100, what: "score" }) : skeleton(true)),
+      card("Reply time, test by test", hist ? lineChart(points.filter(t => t.median_latency_s != null).map(t => ({ x: day(t.created_at), title: when(t.created_at), y: t.median_latency_s, note: "median reply" })), { label: "Median reply time of each test", unit: "s", what: "median reply", empty: "It has never replied to a test message." }) : skeleton(true))));
+    body.append(el("section", "stack", el("h2", {}, "Every test"), hist?.error ? errorState(hist.error, rerender) : hist ? historyTable(cards) : skeleton()));
   }
-  body.append(el("section", "stack", el("h2", {}, "Jobs that hired it"), jobs.length ? table({
-    label: "Jobs that hired this agent", pageSize: 5,
-    columns: [{ label: "Need", cell: j => el("span", "wrap", j.need) }, { label: "When", cell: j => when(j.created_at) },
-      { label: "Outcome", cell: j => { const h = j.hires.find(x => x.name === a.name); return h.delivered ? badge("Delivered", "pass") : badge(h.status, "fail"); } },
-      { label: "Paid", num: true, cell: j => { const h = j.hires.find(x => x.name === a.name); return h.delivered ? `${h.price} cr` : "0"; } }],
-    rows: [...jobs].reverse(),
-  }) : el("p", "muted", "The Broker has not hired this agent.")));
-  return { title: a.name, lede: a.capability || a.card?.claim || "", crumbs, actions: [linkButton("Run evaluation", "#/inspector?address=" + a.address, "primary")], body };
+  body.append(el("section", "stack", el("h2", {}, "Jobs that hired it"), hires.length ? table({ label: "Jobs that hired this agent", pageSize: 5, rows: hires, columns: [
+    { label: "Job", cell: h => (h.job.execution_id ? el("a", { class: "link wrap", href: "#/broker/job/" + h.job.execution_id }, h.job.need) : el("span", "wrap", h.job.need)) },
+    { label: "Outcome", cell: h => (h.delivered ? badge("Delivered", "pass") : badge("Not delivered", "fail")) }, { label: "What happened", cell: h => el("span", "wrap", h.status) },
+    { label: "Paid", num: true, cell: h => (h.delivered ? plural(h.price, "credit") : "Nothing") }, { label: "When", cell: h => when(h.job.created_at) }] }) : el("p", "muted", "The Broker has not hired this agent.")));
+  return { title: a.name, lede: a.creator ? `Made by ${a.creator}` : "", crumbs, actions: [linkButton("Test it again", "#/inspector?address=" + a.address, "primary")], body };
+}
+function compareWith(a, others) {
+  const pickOne = el("select", {}, others.map(o => el("option", { value: o.address }, `${o.name}, scored ${Math.round(o.card.total)}`)));
+  return el("div", "stack", field("Other agent", pickOne), el("button", { class: "btn", type: "button", onclick: () => { location.hash = `#/compare/${a.address},${pickOne.value}`; } }, "Compare"));
 }
 
 // ---------------------------------------------------------------- compare
 export function compare({ parts }) {
-  const picked = (parts[1] || "").split(",").map(addr => agents().find(a => a.address === addr)).filter(Boolean).slice(0, 3);
-  const crumbs = [{ label: "Agents", href: "#/agents" }];
-  if (picked.length < 2) return { title: "Compare agents", crumbs, body: emptyState("Pick two or three agents", "Tick the agents you want to compare in the Agents or Marketplace table, then choose Compare.", linkButton("Go to Agents", "#/agents", "primary")) };
-  const best = (fn, low = false) => { const vals = picked.map(fn).filter(v => v != null); return vals.length ? (low ? Math.min(...vals) : Math.max(...vals)) : null; };
-  const rows = [
-    ["Status", a => statusBadge(a)],
-    ["Score", a => scoreLine(a.card), a => a.card?.total],
-    ...Object.keys(WEIGHTS).map(k => [PART_LABELS[k], a => (a.card ? `${num(a.card.parts[k], 1)} of ${WEIGHTS[k]}` : "n/a"), a => a.card?.parts[k]]),
-    ["Answered", a => (a.card ? `${a.card.replies} of ${a.card.runs}` : "n/a")],
-    ["Median reply", a => (a.card?.median_latency_s == null ? "n/a" : `${a.card.median_latency_s.toFixed(1)}s`), a => a.card?.median_latency_s, true],
-    ["Price", a => (a.price == null ? "Not listed" : a.price === 0 ? "Free" : `${a.price} credits`), a => a.price, true],
-    ["Creator", a => a.creator || "Not stated"],
-    ["Capability", a => el("span", "wrap", a.capability || a.card?.claim || "Not stated")],
-    ["Why it scored this", a => el("span", "wrap", a.card?.reason || "Not tested")],
-    ["Tests on record", a => String(historyOf(a.address).length || (a.card ? 1 : 0))],
-    ["Last verified", a => (a.card ? when(a.card.created_at) : "Never")],
+  const picked = (parts[1] || "").split(",").map(addr => agents().find(a => a.address === addr)).filter(Boolean).slice(0, 3), crumbs = [{ label: "Agents", href: "#/agents" }];
+  if (picked.length < 2) return { title: "Compare agents", crumbs, body: emptyState("Pick two or three agents", "Tick Compare on the agents you want, in Agents or the Marketplace, then choose Compare.", linkButton("Go to Agents", "#/agents", "primary")) };
+  need("/api/history");
+  const none = el("span", "muted", "Not tested"), bar = (a, key) => {
+    if (!a.card) return none.cloneNode(true);
+    if (key === "quality" && a.card.graded === false) return el("span", "muted", "Not graded");
+    const fill = el("i"); fill.style.width = 100 * a.card.parts[key] / WEIGHTS[key] + "%";
+    return el("div", "cell-bar", el("span", { class: "bar" + (key === "quality" ? " judged" : ""), "aria-hidden": "true" }, fill), el("span", {}, `${num(a.card.parts[key], a.card.parts[key] % 1 ? 1 : 0)} of ${WEIGHTS[key]}`));
+  };
+  const full = a => (a.card && a.card.graded !== false ? a.card.total : null);
+  const groups = [
+    ["creator", [["What it does", a => el("span", "wrap", a.capability || a.card?.claim || "Not stated")], ["Creator", a => a.creator || el("span", "muted", "Not stated")], ["Price", a => (a.price == null ? el("span", "muted", "Not for hire") : a.price === 0 ? "Free" : plural(a.price, "credit")), a => a.price, true]]],
+    ["measured", [["Verdict", a => statusBadge(a)], ["Score", a => scoreLine(a.card), full], ["Answers at all", a => bar(a, "answers"), a => a.card?.parts.answers], ["Speed", a => bar(a, "speed"), a => a.card?.parts.speed], ["Consistency", a => bar(a, "consistency"), a => a.card?.parts.consistency],
+      ["Median reply", a => (!a.card ? none.cloneNode(true) : a.card.median_latency_s == null ? "No reply" : secs(a.card.median_latency_s)), a => (a.card?.median_latency_s == null ? null : Math.round(a.card.median_latency_s * 10) / 10), true],
+      ["Past scores", a => sparkline([...historyOf(a.address)].reverse().map(t => t.total))], ["Last tested", a => (a.card ? when(a.card.created_at) : "Never")]]],
+    ["model", [["Quality", a => bar(a, "quality"), a => (a.card && a.card.graded !== false ? a.card.parts.quality : null)], ["Why it scored this", a => el("span", "wrap", a.card?.reason || "Not tested")]]],
+    ["recorded", [["Times hired", a => num(hiresOf(a).length)], ["Passed the check", a => { const h = hiresOf(a); return h.length ? `${h.filter(x => x.delivered).length} of ${h.length}` : el("span", "muted", "Never hired"); }, a => { const h = hiresOf(a); return h.length ? h.filter(x => x.delivered).length / h.length : null; }], ["Credits earned", a => num(paid(hiresOf(a)))]]],
   ];
+  const leads = (a, value, low) => { const all = picked.map(value), v = value(a); return v != null && all.filter(x => x != null).length > 1 && all.every((x, i) => picked[i] === a || x == null || (low ? v < x : v > x)); };
   const t = el("table", "compare", el("caption", "sr", "Side by side comparison"),
-    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Measure"), picked.map(a => el("th", { scope: "col" }, el("a", { class: "title", href: "#/agents/" + a.address }, a.name))))),
-    el("tbody", {}, rows.map(([label, cell, value, low]) => {
-      const top = value ? best(value, low) : null;
-      return el("tr", {}, el("th", { scope: "row" }, label), picked.map(a => el("td", {}, cell(a), value && top != null && value(a) === top && picked.filter(p => value(p) === top).length === 1 ? [" ", badge("Best", "pass")] : null)));
-    })));
-  return { title: "Compare agents", lede: "The same measurements for each agent, side by side. \"Best\" marks a clear lead on that row.", crumbs, body: el("div", "stack", el("div", "table-wrap", t)) };
+    el("thead", {}, el("tr", {}, el("th", { scope: "col" }, el("span", "sr", "Measure")), picked.map(a => el("th", { scope: "col" }, el("a", { class: "title", href: "#/agents/" + a.address }, a.name))))),
+    groups.map(([kind, rows]) => el("tbody", {}, el("tr", "band", el("th", { scope: "rowgroup", colSpan: picked.length + 1 }, source(kind))),
+      rows.map(([label, cell, value, low]) => el("tr", {}, el("th", { scope: "row" }, label), picked.map(a => el("td", {}, el("div", "row", cell(a), value && leads(a, value, low) ? badge("Best", "plain") : null))))))));
+  return { title: "Compare agents", lede: "The same facts for each agent, grouped by where they come from. \"Best\" marks a clear lead on a row.", crumbs, actions: [linkButton("Hire for a job", "#/broker", "primary")],
+    body: el("div", "stack", el("div", { class: "table-wrap", tabIndex: 0, role: "region", "aria-label": "Comparison" }, t), el("p", "muted small", "Agents may have been tested with different messages, so compare scores as a guide. Replies are not stored, so they cannot be shown side by side.")) };
 }

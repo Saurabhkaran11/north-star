@@ -50,6 +50,8 @@ export const shortAddr = a => (a && a.length > 20 ? a.slice(0, 10) + "…" + a.s
 export const when = iso => (iso ? new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
 export const day = iso => new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
 export const num = (n, digits = 0) => (n == null || Number.isNaN(n) ? "n/a" : Number(n).toLocaleString([], { maximumFractionDigits: digits, minimumFractionDigits: digits }));
+/** A measured duration. Very fast replies say so instead of showing "0.0s". */
+export const secs = s => (s == null ? "n/a" : s < .1 ? "under 0.1s" : `${num(s, 1)}s`);
 export const plural = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
 export function ago(iso) {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -306,7 +308,7 @@ export function evidence(card) {
   const box = el("div", "stack evidence");
   box.append(el("div", "row", el("span", "bigscore " + b.key, String(Math.round(card.total)), el("small", {}, card.graded === false ? " /60" : " /100")),
     el("div", "stack tight " + b.key, el("div", "row", ticks(card), card.graded === false ? badge("Quality not graded", "warn") : badge(b.label, b.badge)),
-      el("span", "muted small", `Tested ${when(card.created_at)}. ${card.median_latency_s == null ? "No reply" : `Median reply ${card.median_latency_s.toFixed(1)}s`}.`))));
+      el("span", "muted small", `Tested ${when(card.created_at)}. ${card.median_latency_s == null ? "No reply" : `Median reply ${secs(card.median_latency_s)}`}.`))));
   box.append(el("p", {}, el("b", {}, "Why this score: "), card.reason || "No reason was recorded."));
   box.append(breakdown(card));
   const facts = el("dl", "kv");
@@ -338,7 +340,7 @@ export function agentCard(a, { href, extra, level = "h3" } = {}) {
   return el("article", "agent-card", el("header", {}, el("div", {}, el(level, "name", el("a", { href }, a.name)), el("span", "muted small", a.creator ? `by ${a.creator}` : shortAddr(a.address))), a.price == null ? null : el("span", "price", a.price === 0 ? "Free" : plural(a.price, "credit"))),
     el("p", "wrap", a.capability || c?.claim || "The listing does not say what it does."),
     el("div", "stack", scoreLine(c), el("div", "spread", statusBadge(a), extra ? el("div", "above", extra) : null),
-      el("div", "facts", c ? [el("span", {}, `Answered ${c.replies} of ${c.runs}`), el("span", {}, c.median_latency_s == null ? "No reply time" : `Replies in ${c.median_latency_s < .1 ? "under 0.1" : c.median_latency_s.toFixed(1)}s`)] : el("span", {}, "No evidence yet"))));
+      el("div", "facts", c ? [el("span", {}, `Answered ${c.replies} of ${c.runs}`), el("span", {}, c.median_latency_s == null ? "No reply time" : `Replies in ${secs(c.median_latency_s)}`)] : el("span", {}, "No evidence yet"))));
 }
 
 /** A sortable, paged table. columns: { label, cell(row), sort?(row), num? } */

@@ -91,7 +91,7 @@ Without any of those settings everything still runs from JSON files on one machi
 `evals/suite/` checks all three agents on functional correctness, factual accuracy,
 instruction adherence, safety, semantic consistency and reliability, and measures latency
 and model cost. `python evals/suite/run_suite.py` is free and offline;
-`--live` uses Claude; `--compare` shows the last two runs and exits 1 on a regression. Each
+`--live` uses Claude (add `--reps 5`, because its replies vary); `--compare` shows the last two runs and exits 1 on a regression. Each
 run is stored in `evals/results/history.jsonl` with the agent version and a hash of every
 prompt.
 

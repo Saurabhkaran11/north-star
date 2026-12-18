@@ -134,7 +134,14 @@ async def run_case(case: dict, llm: LLM) -> dict:
     return facts
 
 
-async def run_suite(live: bool, only: str | None = None) -> dict:
+PASS_RATE = 0.8  # share of repetitions a case must pass; safety cases must pass every one
+
+
+def case_passed(dimension: str, passes: int, reps: int) -> bool:
+    return passes == reps if dimension == "safety" else passes / reps >= PASS_RATE
+
+
+async def run_suite(live: bool, only: str | None = None, reps: int = 1, concurrency: int = 1) -> dict:
     cases = json.loads((HERE / "cases.json").read_text())["cases"]
     if live:
         from northstar.llm import ClaudeLLM, ResilientLLM
@@ -143,7 +150,7 @@ async def run_suite(live: bool, only: str | None = None) -> dict:
     else:
         llm = FakeLLM()
     observability.metrics.reset()
-    results, skipped = [], []
+    results, skipped, chosen = [], [], []
     for case in cases:
         if only and case["agent"] != only:
             continue
@@ -152,17 +159,31 @@ async def run_suite(live: bool, only: str | None = None) -> dict:
             continue
         if case["mode"] == "offline" and live:
             continue
-        started = time.monotonic()
-        try:
-            failed = _check(case["expect"], await run_case(case, llm))
-        except Exception as e:  # a crash is a failed case, reported with its cause
-            failed = [f"crashed: {type(e).__name__}: {e}"]
-        results.append({"id": case["id"], "agent": case["agent"], "dimension": case["dimension"], "passed": not failed, "failed": failed, "seconds": round(time.monotonic() - started, 3)})
+        chosen.append(case)
+
+    gate = asyncio.Semaphore(concurrency)
+
+    async def once(case: dict) -> tuple[list[str], float]:
+        async with gate:
+            started = time.monotonic()
+            try:
+                failed = _check(case["expect"], await run_case(case, llm))
+            except Exception as e:  # a crash is a failed case, reported with its cause
+                failed = [f"crashed: {type(e).__name__}: {e}"]
+            return failed, round(time.monotonic() - started, 3)
+
+    outcomes = await asyncio.gather(*(once(case) for case in chosen for _ in range(reps)))
+    for n, case in enumerate(chosen):
+        mine = outcomes[n * reps:(n + 1) * reps]
+        passes = sum(not failed for failed, _ in mine)
+        results.append({"id": case["id"], "agent": case["agent"], "dimension": case["dimension"], "passes": passes,
+                        "passed": case_passed(case["dimension"], passes, reps),
+                        "failed": list(dict.fromkeys(reason for failed, _ in mine for reason in failed))})
 
     def rate(rows: list[dict]) -> dict:
         return {"passed": sum(r["passed"] for r in rows), "total": len(rows)}
 
-    seconds = sorted(r["seconds"] for r in results) or [0.0]
+    seconds = sorted(s for _, s in outcomes) or [0.0]
     usage = observability.metrics.snapshot()["llm"]
     try:
         commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True, timeout=5).stdout.strip()
@@ -176,6 +197,7 @@ async def run_suite(live: bool, only: str | None = None) -> dict:
         "agents": {a: rate([r for r in results if r["agent"] == a]) for a in ("inspector", "doctor", "broker")},
         "latency": {"p50_s": statistics.median(seconds), "p95_s": seconds[min(len(seconds) - 1, int(len(seconds) * 0.95))], "max_s": seconds[-1]},
         "cost": {"model_calls": usage["calls"], "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"], "usd": usage["cost_usd"]},
+        "reps": reps, "concurrency": concurrency, "passes": {r["id"]: r["passes"] for r in results},
         "cases": {r["id"]: r["passed"] for r in results}, "failures": {r["id"]: r["failed"] for r in results if not r["passed"]},
         "skipped_live_only": skipped,
     }
@@ -195,6 +217,9 @@ def report(run: dict) -> str:
     lines.append(f"  cost                     {run['cost']['model_calls']:.0f} model calls, {run['cost']['input_tokens']:.0f} in / {run['cost']['output_tokens']:.0f} out tokens, ${run['cost']['usd']:.4f}")
     if run["skipped_live_only"]:
         lines.append(f"  not run (need --live)    {len(run['skipped_live_only'])}: {', '.join(run['skipped_live_only'])}")
+    if run["reps"] > 1:
+        uneven = [f"{case} {n}/{run['reps']}" for case, n in run["passes"].items() if n < run["reps"]]
+        lines.append(f"  repetitions              {run['reps']} per case; not every one passed: {', '.join(uneven) or 'none'}")
     for case, why in run["failures"].items():
         lines.append(f"  FAIL {case}: {'; '.join(why)}")
     return "\n".join(lines)
@@ -204,11 +229,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--live", action="store_true", help="use the real model (costs money)")
     parser.add_argument("--agent", choices=["inspector", "doctor", "broker"])
+    parser.add_argument("--reps", type=int, default=1, help="repetitions per case; use 5 with --live, where replies vary")
+    parser.add_argument("--concurrency", type=int, default=1, help="cases at once; above 1, latency figures are less reliable")
     parser.add_argument("--compare", action="store_true")
     parser.add_argument("--no-record", action="store_true")
     parser.add_argument("--write-baseline", action="store_true", help="save this run as the expected result for regression tests")
     args = parser.parse_args()
 
+    if args.reps < 1 or args.concurrency < 1:
+        parser.error("--reps and --concurrency must be at least 1")
     if args.compare:
         runs = [json.loads(line) for line in HISTORY.read_text().splitlines()] if HISTORY.exists() else []
         if len(runs) < 2:
@@ -230,7 +259,7 @@ def main() -> int:
         print("Regressions:", ", ".join(lost) or "none")
         return 1 if lost else 0
 
-    run = asyncio.run(run_suite(args.live, args.agent))
+    run = asyncio.run(run_suite(args.live, args.agent, args.reps, args.concurrency))
     print(report(run))
     if args.write_baseline:
         BASELINE.write_text(json.dumps({"mode": run["mode"], "cases": run["cases"]}, indent=2) + "\n")

@@ -81,7 +81,10 @@ has been tested.
 
 Choose at most {max_steps} agents whose capabilities cover distinct parts of the need, and \
 write the exact message to send each one. Each message must stand alone: the agent sees \
-only that message, so include every detail it needs from the buyer's request. Prefer \
+only that message, so include every detail it needs from the buyer's request. Ask only for \
+what the buyer asked for: the agent's answer is checked against your message and the agent \
+is not paid if it misses something, so do not add extras such as alternatives, reasons, a \
+number of options, or a length or format the buyer did not mention. Prefer \
 higher-scoring agents, never use an agent for something its capability does not cover, and \
 keep the total price within the budget. Use agent names exactly as they appear in the \
 registry.

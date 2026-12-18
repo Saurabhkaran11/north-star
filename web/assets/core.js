@@ -32,7 +32,7 @@ export function el(tag, attrs, ...children) {
     else if (k in node && k !== "list" && k !== "form") node[k] = v;
     else node.setAttribute(k, v === true ? "" : v);
   }
-  for (const c of children.flat()) if (c != null && c !== false) node.append(c);
+  for (const c of children.flat(Infinity)) if (c != null && c !== false) node.append(c);
   return node;
 }
 export function svg(tag, attrs = {}, ...children) {
@@ -266,9 +266,11 @@ export const agentName = address => agents().find(a => a.address === address)?.n
 // ---- components ----
 export function badge(label, tone = "", title) { return el("span", { class: "badge " + tone, title }, label); }
 export const statusBadge = a => (a.verified ? badge("Verified", "pass", "A fully graded test scored 70 or more") : a.card ? badge(a.band.label, a.band.badge) : badge("Not tested"));
-const STATE_TONE = { succeeded: "pass", failed: "fail", cancelled: "warn", rejected: "warn", running: "", received: "", awaiting_approval: "warn", interrupted: "warn" };
-const STATE_LABEL = { received: "starting", awaiting_approval: "waiting for approval", rejected: "plan rejected" };
-export const stateBadge = state => badge(STATE_LABEL[state] || (state || "unknown").replace(/_/g, " "), STATE_TONE[state] ?? "");
+const STATE_TONE = { succeeded: "pass", failed: "fail", cancelled: "warn", rejected: "warn", running: "live", received: "", awaiting_approval: "warn", interrupted: "warn" };
+/** One name for each state the server records, used on every page. */
+const STATE_LABEL = { received: "Queued", running: "Running", awaiting_approval: "Awaiting approval", succeeded: "Completed", failed: "Failed", cancelled: "Cancelled", rejected: "Plan rejected", interrupted: "Interrupted" };
+export const stateName = state => STATE_LABEL[state] || (state || "unknown").replace(/_/g, " ");
+export const stateBadge = state => badge(stateName(state), STATE_TONE[state] ?? "");
 
 export function ticks(card) {
   const box = el("span", { class: "ticks", role: "img", "aria-label": `Answered ${card.replies} of ${card.runs} test messages` });
@@ -331,11 +333,11 @@ export function evidence(card) {
 }
 
 /** One agent: what its listing says, then what its latest test found. */
-export function agentCard(a, { href, extra } = {}) {
+export function agentCard(a, { href, extra, level = "h3" } = {}) {
   const c = a.card;
-  return el("article", "agent-card", el("header", {}, el("div", {}, el("h3", {}, el("a", { href }, a.name)), el("span", "muted small", a.creator ? `by ${a.creator}` : shortAddr(a.address))), a.price == null ? null : el("span", "price", a.price === 0 ? "Free" : plural(a.price, "credit"))),
+  return el("article", "agent-card", el("header", {}, el("div", {}, el(level, "name", el("a", { href }, a.name)), el("span", "muted small", a.creator ? `by ${a.creator}` : shortAddr(a.address))), a.price == null ? null : el("span", "price", a.price === 0 ? "Free" : plural(a.price, "credit"))),
     el("p", "wrap", a.capability || c?.claim || "The listing does not say what it does."),
-    el("div", "stack", scoreLine(c), el("div", "spread", statusBadge(a), extra || null),
+    el("div", "stack", scoreLine(c), el("div", "spread", statusBadge(a), extra ? el("div", "above", extra) : null),
       el("div", "facts", c ? [el("span", {}, `Answered ${c.replies} of ${c.runs}`), el("span", {}, c.median_latency_s == null ? "No reply time" : `Replies in ${c.median_latency_s < .1 ? "under 0.1" : c.median_latency_s.toFixed(1)}s`)] : el("span", {}, "No evidence yet"))));
 }
 
@@ -467,8 +469,8 @@ export const help = words => tip(el("button", { class: "help", type: "button", "
 
 /** One strip of figures in groups. groups: { title, items: [{ label, value, unit?, help?, href?, tone? }] } */
 export function metrics(groups) {
-  const strip = el("section", { class: "metrics", "aria-label": "Key figures" }, groups.map(g => { const n = el("div", "metric-group", el("h2", {}, g.title), el("dl", {}, g.items.map(m => el("div", "metric " + (m.tone || ""), el("dt", {}, m.href ? el("a", { href: m.href }, m.label) : m.label, m.help ? help(m.help) : null), el("dd", {}, m.value, m.unit ? el("small", {}, m.unit) : null))))); n.style.setProperty("--n", g.items.length); return n; }));
-  strip.style.setProperty("--cols", groups.reduce((n, g) => n + g.items.length, 0));
+  const strip = el("section", { class: "metrics", "aria-label": "Key figures" }, groups.map(g => { const n = el("div", "metric-group", el("h2", {}, g.title), el("dl", {}, g.items.map(m => el("div", "metric " + (m.tone || ""), el("dt", {}, m.href ? el("a", { href: m.href }, m.label) : m.label, m.help ? help(m.help) : null), el("dd", {}, m.value, m.unit ? el("small", {}, m.unit) : null))))); n.style.setProperty("--n", g.items.length); n.style.setProperty("--span", g.span || g.items.length); return n; }));
+  strip.style.setProperty("--cols", groups.reduce((n, g) => n + (g.span || g.items.length), 0));
   return strip;
 }
 /** "1 to 12 of 40" with Previous and Next. `go(page)` redraws. */

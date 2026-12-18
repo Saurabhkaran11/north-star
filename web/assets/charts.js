@@ -73,7 +73,7 @@ export function lineChart(points, { label, max = null, unit = "", what = "value"
         hits: dots.map(p => ({ x: p.cx - slot / 2, w: slot, y: y(p.y), cursor: true, title: p.title || p.x, href: p.href, lines: [[num(p.y, digits) + unit, p.note || what, "measured"]] })) };
     } });
 }
-const STATES = [["ok", "Succeeded"], ["bad", "Failed"], ["other", "Other"]];
+const STATES = [["ok", "Completed"], ["bad", "Failed"], ["other", "Other"]];
 /** Stacked columns: rows of { x, title?, ok, bad, other }. */
 export function stackChart(rows, { label, names = STATES } = {}) {
   if (!rows.some(r => r.ok + r.bad + r.other)) return none("Nothing to plot in this period.");
@@ -97,9 +97,9 @@ export function runChart(runs, { label, height = 168 } = {}) {
   const ticks = scale(Math.max(...runs.map(r => r.seconds), .1), 3);
   return frame({ label, height, legend: STATES, rows: [...runs].reverse(), columns: [{ label: "Run", cell: r => r.title }, { label: "Ended", cell: r => r.outcome }, { label: "Took", num: true, cell: r => num(r.seconds, 1) + "s" }],
     marks(W, H) {
-      const L = gutter(ticks, "s"), { y, nodes } = grid(ticks, W, H, L, "s"), slot = Math.min(28, (W - L) / runs.length), bw = Math.max(3, slot - 4), from = W - slot * runs.length, hits = [];
+      const L = gutter(ticks, "s"), { y, nodes } = grid(ticks, W, H, L, "s"), slot = Math.min(28, (W - L) / runs.length), bw = Math.max(3, slot - 4), from = L, hits = [];
       const bars = runs.map((r, i) => { const x = from + slot * i + (slot - bw) / 2, h = Math.max(4, y(0) - y(r.seconds)), q = Math.min(4, bw / 2, h), top = y(0) - h; const node = svg("path", { class: "fill-" + r.tone, d: `M${x} ${y(0)}V${top + q}q0 ${-q} ${q} ${-q}h${bw - 2 * q}q${q} 0 ${q} ${q}V${y(0)}Z` }); hits.push({ x: from + slot * i, w: slot, y: top, node, href: r.href, title: r.title, lines: [[num(r.seconds, 1) + "s", r.outcome, r.tone]] }); return node; });
-      return { nodes: [nodes, bars, text(W, H - 6, "newest", { "text-anchor": "end" }), runs.length > 6 ? text(Math.max(L, from), H - 6, "oldest") : null], hits };
+      return { nodes: [nodes, bars, runs.length > 4 ? [text(from, H - 6, "oldest"), text(from + slot * runs.length, H - 6, "newest", { "text-anchor": "end" })] : null], hits };
     } });
 }
 export function hbars(rows, { max, unit = "" } = {}) {

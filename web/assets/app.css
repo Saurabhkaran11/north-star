@@ -70,7 +70,7 @@ kbd { font-size: var(--t-xs); border: 1px solid var(--line); background: var(--s
 
 /* ---- metric strip: one surface, groups of linked figures ---- */
 .metrics { display: grid; grid-template-columns: repeat(var(--cols, 11), minmax(0, 1fr)); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); overflow: hidden; }
-.metric-group { grid-column: span var(--n); padding: var(--s4) var(--s5) var(--s5); border-left: 1px solid var(--line); margin-left: -1px; min-width: 0; }
+.metric-group { grid-column: span var(--span); padding: var(--s4) var(--s5) var(--s5); border-left: 1px solid var(--line); margin-left: -1px; min-width: 0; }
 .metric-group h2 { font-size: var(--t-sm); font-weight: 500; color: var(--muted); margin-bottom: var(--s3); }
 .metric-group dl { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s4); }
 .metric { position: relative; display: flex; flex-direction: column; min-width: 0; } .metric dd { order: -1; font-size: 1.625rem; font-weight: 600; letter-spacing: -.035em; line-height: 1.2; } .metric dd small { font-size: var(--t-sm); font-weight: 450; letter-spacing: 0; color: var(--muted); margin-left: .15rem; }
@@ -115,6 +115,12 @@ td .stack.tight { gap: 0; } td > .wrap, td > .stack > .wrap { display: block; mi
 .bands { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--s3) var(--s6); } .bands li { font-weight: 500; color: var(--tone); } .bands b { margin-right: .4rem; }
 .jobs { filter: drop-shadow(0 1px 0 var(--line)) drop-shadow(0 -1px 0 var(--line)) drop-shadow(1px 0 0 var(--line)) drop-shadow(-1px 0 0 var(--line)); display: grid; gap: var(--s6) var(--s5); align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
 
+/* ---- marketplace and activity ---- */
+.market { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--s5); align-items: start; } .agent-grid { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
+.rail { border: 1px solid var(--line); border-radius: var(--r3); background: var(--surface); } .rail > summary { padding: var(--s3) var(--s4); } .rail[open] > summary { margin: 0; border-bottom: 1px solid var(--line); } .rail-body { display: grid; gap: var(--s4); padding: var(--s4); } .rail fieldset { border: 0; margin: 0; padding: 0; display: grid; } .rail legend { font-size: var(--t-sm); font-weight: 550; padding: 0; margin-bottom: var(--s1); } .rail p { margin-top: var(--s1); }
+.tray { position: sticky; bottom: var(--s4); z-index: 10; display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; justify-content: space-between; padding: var(--s3) var(--s4); border-radius: var(--r3); background: var(--raised); box-shadow: var(--float); } .tray[hidden] { display: none; } .tray svg { width: .875rem; height: .875rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.activity { list-style: none; margin: 0; padding: 0; } .activity li { padding: var(--s3) var(--s5); display: grid; gap: 2px; justify-items: start; border-top: 1px solid var(--line); } .activity li:first-child { border-top: 0; } .activity .spread { width: 100%; } .clip { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* ---- agent replies: untrusted text, built as DOM ---- */
 .reply { max-width: 46rem; } .reply p, .reply ul { margin: 0 0 var(--s3); } .reply > :last-child { margin-bottom: 0; } .reply ul { padding-left: 1.2rem; } .reply hr { border: 0; border-top: 1px solid var(--line); margin: var(--s4) 0; } .reply .scroll { overflow-x: auto; margin-bottom: var(--s3); } .reply th, .reply td { padding: var(--s2) var(--s4) var(--s2) 0 !important; overflow-wrap: anywhere; } .reply thead th { background: none; white-space: normal; } .reply code { background: var(--sunken); padding: .05rem .3rem; border-radius: 3px; }
 
@@ -156,6 +162,7 @@ details > summary { cursor: pointer; font-weight: 550; min-height: 1.5rem; } det
 .stack > .btn, .stack > .link, .source > .btn, .stack > .badge { justify-self: start; } .stack ul:not([class]), .stack ol:not([class]) { margin: 0; padding-left: 1.2rem; }
 
 /* ---- smaller screens ---- */
+@media (max-width: 64rem) { .market { grid-template-columns: minmax(0, 1fr); } .rail-body { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); } }
 @media (max-width: 72rem) { .grid.split, .grid.wide-left { grid-template-columns: minmax(0, 1fr); }
   .searchbtn { min-width: 0; width: 2.25rem; justify-content: center; border: 0; background: none; padding: 0; margin: 0; } .searchbtn:hover { background: var(--sunken); } .searchbtn .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .searchbtn kbd { display: none; }
   .metrics { grid-template-columns: minmax(0, 1fr); } .metric-group { grid-column: auto; border-left: 0; margin: 0; } .metric-group + .metric-group { border-top: 1px solid var(--line); } .metric-group dl { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); } }

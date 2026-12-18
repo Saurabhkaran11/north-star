@@ -110,14 +110,18 @@ function render() {
     out.body].filter(Boolean));
   document.title = `${out.title} | North Star`;
   if (moved) { const first = !lastRoute; lastRoute = sig; if (shell.classList.contains("nav-open")) setNavOpen(false, false); scrollTo(0, 0); if (!first) main.querySelector("h1").focus({ preventScroll: true }); }
-  else { scrollTo(0, y); if (focus) main.querySelector(focus)?.focus({ preventScroll: true }); }
+  else { scrollTo(0, y); focus?.()?.focus({ preventScroll: true }); }
 }
+/** New data redraws the page. This finds the control that had focus in the new drawing, by id
+ *  or by its name and place among controls of the same name, so a keyboard user keeps their spot. */
+const nameOf = n => n.getAttribute("aria-label") || n.getAttribute("href") || n.textContent;
 function focusKey() {
   const a = document.activeElement;
-  if (!a || !main.contains(a)) return null;
-  if (a.name && a.type === "radio") return `input[name="${CSS.escape(a.name)}"][value="${CSS.escape(a.value)}"]`;
-  if (a.id) return "#" + CSS.escape(a.id);
-  return null;
+  if (!a || a === main || !main.contains(a)) return null;
+  if (a.id && !a.id.startsWith("f-")) return () => document.getElementById(a.id);
+  if (a.name && a.type === "radio") return () => main.querySelector(`input[name="${CSS.escape(a.name)}"][value="${CSS.escape(a.value)}"]`);
+  const same = () => [...main.querySelectorAll(a.tagName)].filter(n => nameOf(n) === nameOf(a)), at = same().indexOf(a);
+  return () => same()[at];
 }
 main.addEventListener("focusout", () => { if (dirty) setTimeout(() => { if (dirty) render(); }, 0); });
 

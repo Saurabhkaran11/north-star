@@ -139,11 +139,11 @@ code { overflow-wrap: anywhere; }
 /* ---- agent card ---- */
 .agent-card { position: relative; display: grid; grid-template-rows: auto 1fr auto; gap: var(--s4); padding: var(--s5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); min-width: 0; }
 .agent-card header { display: flex; gap: var(--s3); align-items: flex-start; justify-content: space-between; }
-.agent-card h3 { font-size: var(--t-lg); overflow-wrap: anywhere; }
-.agent-card h3 a { text-decoration: none; }
-.agent-card h3 a::after { content: ""; position: absolute; inset: 0; border-radius: var(--r3); }
-.agent-card:has(h3 a:hover) { border-color: var(--edge); }
-.agent-card:has(h3 a:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; } .agent-card h3 a:focus-visible { outline: none; }
+.agent-card .name { font-size: var(--t-lg); overflow-wrap: anywhere; }
+.agent-card .name a { text-decoration: none; }
+.agent-card .name a::after { content: ""; position: absolute; inset: 0; border-radius: var(--r3); }
+.agent-card:has(.name a:hover) { border-color: var(--edge); }
+.agent-card:has(.name a:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; } .agent-card .name a:focus-visible { outline: none; }
 .agent-card .price { font-weight: 600; white-space: nowrap; }
 .agent-card .facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); font-size: var(--t-sm); color: var(--muted); }
 .agent-card .above { position: relative; z-index: 1; }

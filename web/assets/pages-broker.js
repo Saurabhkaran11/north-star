@@ -2,14 +2,14 @@
 // Everything shown about a job comes from its recorded steps; nothing is estimated.
 import {
   el, store, need, load, watch, refetch, act, runTool, confirmDialog, LIVE, agents, agentName, can, num, plural, when,
-  badge, stateBadge, scoreLine, table, emptyState, errorState, skeleton, card, linkButton, field, validate,
+  badge, stateBadge, stateName, scoreLine, table, emptyState, errorState, skeleton, card, linkButton, field, validate,
   copyButton, renderReply, receipt, progress, modal, download,
 } from "./core.js";
 import { partsOf, timeline, last } from "./job.js";
-import { toolName } from "./pages-agents.js";
+import { toolName, about } from "./pages-agents.js";
 import { drafts, tabs, bind, noAsk, samples, submitButton, failed } from "./pages-tools.js";
 
-const ui = { exState: "all", exTool: "all" };
+const ui = { exState: "all", exTool: "all", linked: "" };
 const credits = n => plural(n, "credit");
 const jobLink = id => "#/broker/job/" + encodeURIComponent(id);
 
@@ -118,14 +118,14 @@ function executionDetail(id) {
 function executionTable(rows) {
   return table({ label: "Executions", pageSize: 15, sortBy: "Started", empty: "No execution matches these filters.", columns: [
     { label: "Tool", sort: x => toolName(x.agent), cell: x => toolName(x.agent) }, { label: "Status", cell: x => stateBadge(x.state) },
-    { label: "Request", cell: x => el("span", "wrap", (x.summary || "").slice(0, 90)) },
+    { label: "Request", cell: x => el("span", "wrap", about(x).slice(0, 90)) },
     { label: "Took", num: true, sort: x => new Date(x.updated_at) - new Date(x.created_at), cell: x => (LIVE.includes(x.state) ? "…" : `${num((new Date(x.updated_at) - new Date(x.created_at)) / 1000, 1)}s`) },
     { label: "Started", sort: x => x.created_at, cell: x => when(x.created_at) },
     { label: "Detail", cell: x => (/broker/.test(x.agent) ? el("a", { class: "link", href: jobLink(x.id) }, "Open job") : el("button", { class: "link", type: "button", onclick: () => modal(`${toolName(x.agent)} execution`, executionDetail(x.id)) }, "Open")) }], rows });
 }
 
 // ---------------------------------------------------------------- the workspace
-export function broker({ parts, rerender }) {
+export function broker({ parts, query, rerender }) {
   if (parts[1] === "job" && parts[2]) return jobPage(parts[2], rerender);
   const tab = parts[1] || "", d = drafts.broker, data = store.data, body = el("div", "stack");
   body.append(...[tabs("broker", [["", "New job"], ["receipts", `Receipts${data.jobs.length ? " (" + data.jobs.length + ")" : ""}`], ["executions", "Executions"]], tab)].filter(Boolean));
@@ -138,13 +138,16 @@ export function broker({ parts, rerender }) {
     return base;
   }
   if (tab === "executions") {
-    const states = ["all", ...new Set(executions.map(x => x.state))], tools = ["all", ...new Set(executions.map(x => x.agent))], out = el("div");
-    const draw = () => out.replaceChildren(executionTable(executions.filter(x => (ui.exState === "all" || x.state === ui.exState) && (ui.exTool === "all" || x.agent === ui.exTool))));
+    if (location.hash !== ui.linked) { ui.linked = location.hash; if (query.get("state")) { ui.exState = query.get("state"); ui.exTool = "all"; }
+      const open = query.get("open"); if (open) queueMicrotask(() => modal("Execution", executionDetail(open))); }
+    const active = s => LIVE.includes(s) || s === "awaiting_approval";
+    const states = [...new Set(["all", "active", "succeeded", "failed", ...executions.map(x => x.state)])], tools = ["all", ...new Set(executions.map(x => x.agent))], out = el("div");
+    const draw = () => out.replaceChildren(executionTable(executions.filter(x => (ui.exState === "all" || (ui.exState === "active" ? active(x.state) : x.state === ui.exState)) && (ui.exTool === "all" || x.agent === ui.exTool))));
     const pick = (key, options, label, name = v => v) => { const s = el("select", { onchange: e => { ui[key] = e.target.value; draw(); } }, options.map(o => el("option", { value: o, selected: ui[key] === o }, o === "all" ? "All" : name(o)))); return field(label, s); };
     if (ex?.error) body.append(errorState(ex.error, rerender));
     else if (!ex) body.append(skeleton());
     else if (!executions.length) body.append(emptyState("No executions yet", "Every request to the Inspector, Listing Doctor or Broker is recorded here with its steps.", linkButton("Give the Broker a job", "#/broker", "primary")));
-    else { draw(); body.append(el("div", "toolbar", pick("exState", states, "Status", s => s.replace(/_/g, " ")), pick("exTool", tools, "Tool", toolName)), out); }
+    else { draw(); body.append(el("div", "toolbar", pick("exState", states, "Status", s => (s === "active" ? "Active" : stateName(s))), pick("exTool", tools, "Tool", toolName)), out); }
     return base;
   }
 

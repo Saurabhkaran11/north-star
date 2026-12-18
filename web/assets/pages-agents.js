@@ -1,158 +1,180 @@
 // Overview, Marketplace, Agents, an agent's profile, and comparison.
 import {
-  el, store, need, agents, band, BANDS, RANGES, inRange, mean, num, plural, when, ago, day, shortAddr,
-  badge, statusBadge, stateBadge, scoreLine, evidence, table, emptyState, errorState, skeleton, stat, card, linkButton,
-  segmented, chips, field, copyButton, download, WEIGHTS, PART_LABELS, toast, modal,
+  el, store, need, agents, band, BANDS, RANGES, inRange, mean, num, plural, when, ago, day, shortAddr, LIVE,
+  badge, statusBadge, stateBadge, stateName, agentName, scoreLine, evidence, agentCard, table, emptyState, errorState, skeleton, card, linkButton, icon,
+  segmented, chips, field, metrics, pager, copyButton, download, WEIGHTS, PART_LABELS, toast, modal,
 } from "./core.js";
-import { lineChart, stackChart, sparkline, buckets } from "./charts.js";
+import { lineChart, stackChart, runChart, sparkline, buckets } from "./charts.js";
 
-const ui = { range: "all", q: "", status: "all", sort: "score", maxPrice: "", listBand: "all", listQ: "", picked: new Set() };
+const ui = { range: "all", q: "", verdict: new Set(), words: new Set(), answering: false, maxPrice: "", sort: "score", view: "cards", page: 0, rail: null, listBand: "all", listQ: "", picked: new Set() };
 const TOOL_NAMES = { "northstar-inspector": "Inspector", "northstar-listing-doctor": "Listing Doctor", "northstar-doctor": "Listing Doctor", "northstar-broker": "Broker", web: "Web app" };
 export const toolName = agent => TOOL_NAMES[agent] || agent || "Unknown";
-const rangePicker = rerender => segmented("Period", RANGES, ui.range, v => { ui.range = v; rerender(); });
-const duration = x => (new Date(x.updated_at) - new Date(x.created_at)) / 1000;
+export const took = x => (new Date(x.updated_at) - new Date(x.created_at)) / 1000;
+/** The middle value, so one very slow run does not hide what is normal. */
+export const median = xs => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
+export const runHref = x => (/broker/.test(x.agent) ? "#/broker/job/" + encodeURIComponent(x.id) : "#/broker/executions?open=" + encodeURIComponent(x.id));
+/** What a run was about. An evaluation is recorded under an address, which says little to a reader. */
+export const about = x => { const address = (x.summary || "").match(/^agent1[a-z0-9]+/)?.[0]; return address ? `Test of ${agentName(address)}` : x.summary || "No summary was recorded."; };
+export const toneOf = x => (x.state === "succeeded" ? "ok" : x.state === "failed" ? "bad" : "other");
+const seconds = s => (s == null ? "n/a" : s < .1 ? "under 0.1s" : `${num(s, 1)}s`);
+/** The server returns the newest 100 executions, so counts stop there. Say so when they do. */
+export const capped = runs => runs.length >= 100;
+/** Past tests of one agent, newest first. */
 const historyOf = address => need("/api/history")?.value?.history?.[address] || [];
+/** How a score moved since the test before it. Ungraded tests are out of 60, so they do not compare. */
+export function change(now, before) {
+  if (!now || !before) return el("span", "muted", "First test");
+  if ((now.graded === false) !== (before.graded === false)) return el("span", "muted", "Not comparable");
+  const by = Math.round(now.total) - Math.round(before.total);
+  if (!by) return el("span", "muted", "No change");
+  const fell = band(now.total).min < band(before.total).min;
+  return badge(by > 0 ? `Up ${by}` : `Down ${-by}${fell ? ", worse verdict" : ""}`, by > 0 ? "pass" : by <= -10 || fell ? "fail" : "warn");
+}
 
 // ---------------------------------------------------------------- Overview
 export function overview({ rerender }) {
-  const d = store.data, all = agents();
-  const ex = need("/api/executions"), hist = need("/api/history");
-  const body = el("div", "stack");
-  const runs = (ex?.value?.executions || []).filter(x => inRange(x.created_at, ui.range));
-  const jobs = d.jobs.filter(j => inRange(j.created_at, ui.range));
+  const all = agents(), ex = need("/api/executions"), hist = need("/api/history");
+  const body = el("div", "stack"), everything = ex?.value?.executions || [];
+  const runs = everything.filter(x => inRange(x.created_at, ui.range)), jobs = store.data.jobs.filter(j => inRange(j.created_at, ui.range));
   const cards = Object.values(hist?.value?.history || {}).flat().filter(c => inRange(c.created_at, ui.range));
-  const graded = all.filter(a => a.card && a.card.graded !== false);
-  const count = state => runs.filter(x => x.state === state).length;
-  const active = runs.filter(x => ["running", "received", "awaiting_approval"].includes(x.state)).length;
-
-  const stats = el("dl", "grid stats stats");
-  stats.append(
-    stat("Total agents", num(all.length), `${all.filter(a => a.listed).length} listed for hire`),
-    stat("Verified agents", num(all.filter(a => a.verified).length), "graded test, 70 or more"),
-    stat("Active executions", ex ? num(active) : "…", "running or awaiting approval"),
-    stat("Succeeded", ex ? num(count("succeeded")) : "…", "executions in this period"),
-    stat("Failed", ex ? num(count("failed")) : "…", "executions in this period"),
-    stat("Average quality", graded.length ? [num(mean(graded.map(a => a.card.total))), el("small", {}, " /100")] : "n/a", graded.length ? `latest score of ${plural(graded.length, "agent")}` : "no graded test yet"),
-    stat("Marketplace spending", [num(jobs.reduce((s, j) => s + j.spent, 0)), el("small", {}, " credits")], `${plural(jobs.length, "job")} in this period`),
-  );
-  body.append(stats);
+  const tested = all.filter(a => a.card), graded = tested.filter(a => a.card.graded !== false), answering = tested.filter(a => a.card.replies > 0);
+  const of = state => runs.filter(x => x.state === state).length, finished = runs.filter(x => ["succeeded", "failed"].includes(x.state));
+  const active = runs.filter(x => LIVE.includes(x.state) || x.state === "awaiting_approval").length, wait = "…";
+  const base = { title: "Overview", lede: "What is running, which agents can be relied on, and what it cost.", crumbs: [], actions: [segmented("Period", RANGES, ui.range, v => { ui.range = v; rerender(); })], body };
   if (ex?.error) body.append(errorState(ex.error, rerender));
-
+  const typical = median(finished.map(took));
+  body.append(metrics([
+    { title: "Agents now", items: [
+      { label: "Known", value: num(all.length), href: "#/agents", help: "Every agent that has been tested or is listed for hire." },
+      { label: "Answering", value: num(answering.length), unit: ` of ${tested.length} tested`, href: "#/agents", help: "Agents that replied to at least one message in their latest test. Agents are not pinged between tests." },
+      { label: "Mean score", value: graded.length ? num(mean(graded.map(a => a.card.total))) : "n/a", unit: graded.length ? " /100" : "", href: "#/inspector/method", help: "The mean of each agent's latest fully graded score." }] },
+    { title: "Executions in this period", items: [
+      { label: "Active", value: ex ? num(active) : wait, href: "#/broker/executions?state=active", help: "Running now, or a plan waiting for your approval." },
+      { label: "Completed", value: ex ? num(of("succeeded")) : wait, href: "#/broker/executions?state=succeeded", help: "The tool finished and gave an answer. The answer itself may still report a bad agent." },
+      { label: "Failed", value: ex ? num(of("failed")) : wait, tone: of("failed") ? "bad" : "", href: "#/broker/executions?state=failed", help: "The tool could not give an answer." },
+      { label: "Typical time", value: typical == null ? "n/a" : typical < .1 ? "<0.1" : num(typical, 1), unit: typical == null ? "" : "s", href: "#/analytics", help: "Median time from request to answer, over executions that finished." }] },
+    { title: "Credits in this period", span: 2, items: [
+      { label: "Spent", value: num(jobs.reduce((s, j) => s + j.spent, 0)), unit: ` of ${num(jobs.reduce((s, j) => s + j.budget, 0))} budgeted`, href: "#/broker/receipts", help: "Credits paid to agents whose work passed its check. Work that failed costs nothing." }] },
+  ]));
   if (!all.length && !runs.length && !jobs.length) {
     body.append(emptyState("Nothing has run yet", "Test an agent to give it a score, or give the Broker a job. Activity, trends and spending appear here as soon as there is some.",
       el("div", "row", linkButton("Test an agent", "#/inspector", "primary"), linkButton("Hire for a job", "#/broker"))));
-    return page(body, rerender);
+    return base;
   }
+  const latest = runs.slice(0, 60).reverse().map(x => ({ title: `${toolName(x.agent)}, ${when(x.created_at)}`, seconds: took(x), tone: toneOf(x), outcome: stateName(x.state).toLowerCase(), href: runHref(x) }));
+  const latestCard = card("Latest runs", el("p", "muted small", `One bar for each of the last ${plural(latest.length, "run")}. Its height is how long the run took. Choose a bar to open it.`), ex ? runChart(latest, { label: "Latest runs and how long each took" }) : skeleton(true));
 
-  const trend = buckets(cards).map(g => ({ x: g.x, title: g.title, y: mean(g.items.map(c => c.total)) }));
-  const perf = buckets(runs).map(g => ({ x: g.x, title: g.title, ok: g.items.filter(x => x.state === "succeeded").length, bad: g.items.filter(x => x.state === "failed").length, other: g.items.filter(x => !["succeeded", "failed"].includes(x.state)).length }));
-  body.append(el("div", "grid two",
-    card("Agent reliability", el("p", "muted small", "Average score of every test run each day."), hist ? lineChart(trend, { label: "Average test score by day", max: 100 }) : skeleton(true)),
-    card("Execution performance", el("p", "muted small", "Requests handled each day, by how they ended."), ex ? stackChart(perf, { label: "Executions by day" }) : skeleton(true))));
-
-  const recent = runs.slice(0, 8);
-  const top = [...all].filter(a => a.card).sort((a, b) => b.card.total - a.card.total).slice(0, 5);
-  body.append(el("div", "grid two",
+  const health = [...all].sort((a, b) => (a.card ? a.card.total : 1000) - (b.card ? b.card.total : 1000));
+  body.append(el("div", "grid wide-left", el("div", "stack", latestCard,
+    el("section", "card flush", el("div", "card-head spread", el("div", {}, el("h2", {}, "Agent health"), el("p", {}, "Lowest scores first, from each agent's latest test.")), el("a", { class: "link", href: "#/agents" }, "All agents")),
+      table({ label: "Agent health", pageSize: 6, empty: "No agent is known yet.", rows: health, columns: [
+        { label: "Agent", cell: a => el("a", { class: "title", href: "#/agents/" + a.address }, a.name) }, { label: "Status", cell: statusBadge }, { label: "Score", cell: a => scoreLine(a.card) },
+        { label: "Since last test", cell: a => (a.card ? change(a.card, historyOf(a.address)[1]) : "") }, { label: "Reply", num: true, cell: a => (a.card ? (a.card.median_latency_s == null ? "none" : seconds(a.card.median_latency_s)) : "") }] }))),
     el("section", "card flush", el("div", "card-head spread", el("h2", {}, "Recent activity"), el("a", { class: "link", href: "#/broker/executions" }, "All executions")),
-      !ex ? el("div", { style: "padding:1.5rem" }, skeleton()) : table({
-        label: "Recent executions", pageSize: 0, empty: "No executions in this period.",
-        columns: [
-          { label: "Tool", cell: x => toolName(x.agent) },
-          { label: "Status", cell: x => stateBadge(x.state) },
-          { label: "Took", cell: x => (x.state === "running" ? "…" : `${num(duration(x), 1)}s`), num: true },
-          { label: "When", cell: x => el("time", { dateTime: x.created_at, title: when(x.created_at) }, ago(x.created_at)) },
-        ], rows: recent,
-      })),
-    el("section", "card flush", el("div", "card-head spread", el("h2", {}, "Highest scoring agents"), el("a", { class: "link", href: "#/agents" }, "All agents")),
-      table({
-        label: "Highest scoring agents", pageSize: 0, empty: "No agent has been tested yet.",
-        columns: [
-          { label: "Agent", cell: a => el("a", { class: "title", href: "#/agents/" + a.address }, a.name) },
-          { label: "Score", cell: a => scoreLine(a.card) },
-          { label: "Status", cell: statusBadge },
-        ], rows: top,
-      }))));
-  return page(body, rerender);
-  function page(node, rr) {
-    return { title: "Overview", lede: "What is running, what has been verified, and what it cost.", crumbs: [], actions: [rangePicker(rr)], body: node };
-  }
+      !ex ? el("div", "pad", skeleton()) : runs.length ? el("ul", "activity", runs.slice(0, 6).map(x => el("li", {}, el("div", "spread", el("a", { class: "title", href: runHref(x) }, toolName(x.agent)), el("time", { class: "muted small", dateTime: x.created_at, title: when(x.created_at) }, ago(x.created_at))),
+        el("p", "muted small clip", about(x)), stateBadge(x.state)))) : el("p", "pad muted", "No executions in this period."))));
+
+  const tally = buckets(runs).map(g => ({ x: g.x, title: g.title, ok: g.items.filter(x => x.state === "succeeded").length, bad: g.items.filter(x => x.state === "failed").length, other: g.items.filter(x => toneOf(x) === "other").length }));
+  const trend = buckets(cards.filter(c => c.graded !== false)).map(g => ({ x: g.x, title: g.title, y: mean(g.items.map(c => c.total)), note: `average of ${plural(g.items.length, "test")}` }));
+  body.append(el("div", "grid two",
+    card("Executions over time", ex ? stackChart(tally, { label: "Executions over time, by how they ended" }) : skeleton(true)),
+    card("Test scores over time", hist ? lineChart(trend, { label: "Average test score over time", max: 100, what: "average score", empty: "No graded tests in this period." }) : skeleton(true))));
+  if (capped(everything)) body.append(el("p", "muted small", "Counts cover the newest 100 executions, which is the most the server returns."));
+  return base;
 }
 
-// ---------------------------------------------------------------- agent tables
+// ---------------------------------------------------------------- choosing agents to compare
+function pick(a, on, input) {
+  if (on && ui.picked.size >= 3) { if (input) input.checked = false; toast("Compare up to three agents at a time.", "error"); return; }
+  if (on) ui.picked.add(a.address); else ui.picked.delete(a.address);
+  drawTray();
+}
+const pickBox = (a, label) => { const box = el("input", { type: "checkbox", id: "pick-" + a.address, "aria-label": `Compare ${a.name}`, checked: ui.picked.has(a.address), onchange: e => pick(a, e.target.checked, e.target) }); return el("label", label ? "check small" : "cellcheck", box, label ? el("span", {}, label) : null); };
+let trayNode = null;
+/** Stays at the bottom of the window while agents are being picked. */
+function tray() { trayNode = el("section", { class: "tray", "aria-label": "Agents to compare" }); drawTray(); return trayNode; }
+function drawTray() {
+  if (!trayNode) return;
+  const chosen = agents().filter(a => ui.picked.has(a.address));
+  for (const address of ui.picked) if (!chosen.some(a => a.address === address)) ui.picked.delete(address);
+  trayNode.hidden = !chosen.length;
+  trayNode.replaceChildren(el("div", "row", chosen.map(a => el("button", { class: "btn sm", type: "button", "aria-label": `Remove ${a.name} from the comparison`, onclick: () => { ui.picked.delete(a.address); const box = document.getElementById("pick-" + a.address); if (box) box.checked = false; drawTray(); (trayNode.querySelector("button") || box)?.focus(); } }, a.name, icon("M6 6l12 12M18 6L6 18")))),
+    chosen.length > 1 ? linkButton(`Compare ${chosen.length} agents`, "#/compare/" + chosen.map(a => a.address).join(","), "primary sm") : el("span", "small", "Pick one or two more to compare"));
+}
 function agentTable(list, { price }) {
-  const columns = [
-    { label: "Compare", cell: a => el("input", { type: "checkbox", "aria-label": `Compare ${a.name}`, checked: ui.picked.has(a.address), onchange: e => {
-      if (e.target.checked && ui.picked.size >= 3) { e.target.checked = false; toast("Compare up to three agents at a time.", "error"); return; }
-      e.target.checked ? ui.picked.add(a.address) : ui.picked.delete(a.address); syncCompare();
-    } }) },
-    { label: "Agent", sort: a => a.name.toLowerCase(), cell: a => el("div", "stack tight", el("a", { class: "title", href: "#/agents/" + a.address }, a.name), el("span", "muted small", a.creator ? `by ${a.creator}` : shortAddr(a.address))) },
-    { label: "Capability", cell: a => el("div", "stack tight", el("span", "wrap", a.capability || a.card?.claim || "Not stated"), a.tags.length ? el("span", "tags", a.tags.map(t => el("span", "tag", t))) : null) },
+  return table({ label: price ? "Agents listed for hire" : "All known agents", rows: list, pageSize: price ? 0 : 10, sortBy: price ? null : "Score", empty: "No agent matches these filters.", columns: [
+    { label: "Compare", cell: a => pickBox(a) },
+    { label: "Agent", sort: price ? null : a => a.name.toLowerCase(), cell: a => el("div", "stack tight", el("a", { class: "title", href: "#/agents/" + a.address }, a.name), el("span", "muted small", a.creator ? `by ${a.creator}` : shortAddr(a.address))) },
+    { label: "What it says it does", cell: a => el("span", "wrap", a.capability || a.card?.claim || "Not stated") },
     { label: "Status", cell: statusBadge },
-    { label: "Score", sort: a => a.card?.total ?? -1, cell: a => scoreLine(a.card) },
-  ];
-  if (price) columns.push({ label: "Price", num: true, sort: a => a.price ?? Infinity, cell: a => (a.price == null ? "" : a.price === 0 ? "Free" : `${num(a.price)} cr`) });
-  columns.push(
-    { label: "History", cell: a => sparkline([...historyOf(a.address)].reverse().map(c => c.total)) },
-    { label: "Last verified", sort: a => a.card?.created_at || "", cell: a => (a.card ? el("time", { dateTime: a.card.created_at, title: when(a.card.created_at) }, ago(a.card.created_at)) : el("span", "muted", "Never")) });
-  const sortMap = { score: ["Score", "desc"], price: ["Price", "asc"], name: ["Agent", "asc"], recent: ["Last verified", "desc"] };
-  const [sortBy, sortDir] = sortMap[ui.sort] || sortMap.score;
-  return table({ label: price ? "Agents listed for hire" : "All known agents", columns, rows: list, pageSize: 10, sortBy, sortDir, empty: "No agent matches these filters." });
+    { label: "Score", sort: price ? null : a => a.card?.total ?? -1, cell: a => scoreLine(a.card) },
+    { label: "Past scores", cell: a => sparkline([...historyOf(a.address)].reverse().map(c => c.total)) },
+    ...(price ? [{ label: "Price", num: true, cell: a => (a.price === 0 ? "Free" : plural(a.price, "credit")) }] : [{ label: "For hire", cell: a => (a.listed ? "Yes" : el("span", "muted", "No")) }]),
+    { label: "Last tested", sort: price ? null : a => a.card?.created_at || "", cell: a => (a.card ? el("time", { dateTime: a.card.created_at, title: when(a.card.created_at) }, ago(a.card.created_at)) : el("span", "muted", "Never")) },
+  ] });
 }
-function syncCompare() {
-  const b = document.getElementById("compare-btn");
-  if (!b) return;
-  const n = ui.picked.size;
-  b.textContent = n < 2 ? "Compare (pick 2 or 3)" : `Compare ${n} agents`;
-  b.setAttribute("aria-disabled", n < 2);
-  b.href = n < 2 ? "#/" + location.hash.split("/")[1] : "#/compare/" + [...ui.picked].join(",");
-}
-function compareButton() {
-  const b = el("a", { class: "btn", id: "compare-btn", href: "#/agents", onclick: e => { if (ui.picked.size < 2) { e.preventDefault(); toast("Tick two or three agents in the table first."); } } }, "Compare");
-  queueMicrotask(syncCompare);
-  return b;
-}
-const STATUS = [{ key: "all", label: "Any status" }, { key: "verified", label: "Verified" }, { key: "mixed", label: "Answered, with problems" }, { key: "naughty", label: "Did not deliver" }, { key: "untested", label: "Not tested" }];
-const matchStatus = (a, s) => s === "all" || (s === "verified" ? a.verified : s === "untested" ? !a.card : a.card && a.band.key === s && !a.verified);
-const matchText = (a, q) => !q || [a.name, a.creator, a.capability, a.card?.claim, a.address].some(v => (v || "").toLowerCase().includes(q.toLowerCase()));
 
-export function marketplace({ rerender }) {
-  const listed = agents().filter(a => a.listed);
-  const body = el("div", "stack");
+// ---------------------------------------------------------------- Marketplace
+const VERDICTS = [["verified", "Verified", a => a.verified], ["ungraded", "Quality not graded", a => a.card?.graded === false], ["mixed", "Answered, with problems", a => a.card && a.card.graded !== false && a.band.key === "mixed"], ["naughty", "Did not deliver", a => a.card && a.card.graded !== false && a.band.key === "naughty"], ["untested", "Not tested", a => !a.card]];
+const SORTS = { score: ["Highest score", (a, b) => (b.card?.total ?? -1) - (a.card?.total ?? -1)], price: ["Lowest price", (a, b) => a.price - b.price], fast: ["Fastest reply", (a, b) => (a.card?.median_latency_s ?? Infinity) - (b.card?.median_latency_s ?? Infinity) || 0], recent: ["Tested most recently", (a, b) => (b.card?.created_at || "").localeCompare(a.card?.created_at || "")], name: ["Name", (a, b) => a.name.localeCompare(b.name)] };
+const matchText = (a, q) => !q || q.toLowerCase().split(/\s+/).every(w => [a.name, a.creator, a.capability, a.card?.claim, a.address].some(v => (v || "").toLowerCase().includes(w)));
+export function marketplace() {
+  const listed = agents().filter(a => a.listed), body = el("div", "stack");
+  const base = { title: "Marketplace", lede: "Agents the Broker can hire: what each says it does, what it costs, and what happened when it was tested.", crumbs: [], body };
   if (!listed.length) {
     body.append(emptyState("No agents are listed for hire", "The marketplace shows the agents in the Broker's registry. Add the agents you bought to data/registry.json (name, address, creator, capability, price) and they appear here with their test scores.", linkButton("See every tested agent", "#/agents")));
-    return { title: "Marketplace", lede: "Agents the Broker can hire, with what they cost and how they tested.", crumbs: [], body };
+    return base;
   }
-  const search = el("input", { type: "search", value: ui.q, placeholder: "Name, creator or capability", oninput: e => { ui.q = e.target.value; draw(); } });
-  const status = el("select", { onchange: e => { ui.status = e.target.value; draw(); } }, STATUS.map(o => el("option", { value: o.key, selected: ui.status === o.key }, o.label)));
-  const price = el("input", { type: "number", min: 0, value: ui.maxPrice, placeholder: "Any", oninput: e => { ui.maxPrice = e.target.value; draw(); } });
-  const sort = el("select", { onchange: e => { ui.sort = e.target.value; draw(); } }, [["score", "Highest score"], ["price", "Lowest price"], ["recent", "Recently verified"], ["name", "Name"]].map(([k, l]) => el("option", { value: k, selected: ui.sort === k }, l)));
-  const out = el("div", "stack"), summary = el("p", { class: "muted small", role: "status" });
+  base.actions = [linkButton("Hire for a job", "#/broker", "primary")];
+  need("/api/history");
+  const counts = new Map(); for (const a of listed) for (const w of a.tags) counts.set(w, (counts.get(w) || 0) + 1);
+  const words = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10);
+  const dearest = Math.max(...listed.map(a => a.price || 0)), size = 12, out = el("div", "stack"), summary = el("p", { class: "muted small", role: "status" });
+  const clear = el("button", { class: "btn sm", type: "button", onclick: () => { Object.assign(ui, { q: "", verdict: new Set(), words: new Set(), answering: false, maxPrice: "", page: 0 }); search.value = ""; price.value = ""; for (const c of rail.querySelectorAll("input[type=checkbox]")) c.checked = false; draw(); search.focus(); } }, "Clear filters");
+  const box = (id, label, n, on, set) => el("label", "check", el("input", { type: "checkbox", id: "flt-" + id, checked: on, onchange: e => { set(e.target.checked); ui.page = 0; draw(); } }), el("span", {}, label), n == null ? null : el("span", "n", String(n)));
+  const toggle = (set, key) => on => { if (on) set().add(key); else set().delete(key); };
+  const search = el("input", { type: "search", id: "flt-q", value: ui.q, placeholder: "Name, creator or capability", oninput: e => { ui.q = e.target.value.trim(); ui.page = 0; draw(); } });
+  const price = el("input", { type: "number", id: "flt-price", min: 0, inputMode: "numeric", value: ui.maxPrice, placeholder: `Up to ${dearest}`, oninput: e => { ui.maxPrice = e.target.value; ui.page = 0; draw(); } });
+  const sort = el("select", { id: "flt-sort", onchange: e => { ui.sort = e.target.value; ui.page = 0; draw(); } }, Object.entries(SORTS).map(([k, [l]]) => el("option", { value: k, selected: ui.sort === k }, l)));
+  const group = (name, ...kids) => el("fieldset", {}, el("legend", {}, name), kids);
+  const wide = matchMedia("(min-width: 64rem)").matches;
+  const rail = el("details", { class: "rail", open: ui.rail ?? wide, ontoggle: e => { if (e.target.isConnected) ui.rail = e.target.open; } }, el("summary", {}, "Filters"), el("div", "rail-body",
+    group("Test result", VERDICTS.map(([k, l, fit]) => [k, l, listed.filter(fit).length]).filter(([k, , n]) => n || ui.verdict.has(k)).map(([k, l, n]) => box("v-" + k, l, n, ui.verdict.has(k), toggle(() => ui.verdict, k))), box("answering", "Replied in its latest test", listed.filter(a => a.card?.replies > 0).length, ui.answering, on => { ui.answering = on; })),
+    words.length ? group("Words in the listing", words.map(([w, n]) => box("w-" + w, w, n, ui.words.has(w), toggle(() => ui.words, w))), el("p", "muted small", "Listings have no categories, so these come from the creators' own wording.")) : null,
+    field("Highest price, in credits", price)));
+  const view = segmented("Show as", [{ key: "cards", label: "Cards" }, { key: "table", label: "Table" }], ui.view, v => { ui.view = v; draw(); });
   function draw() {
-    const rows = listed.filter(a => matchText(a, ui.q) && matchStatus(a, ui.status) && (ui.maxPrice === "" || (a.price ?? 0) <= Number(ui.maxPrice)));
-    summary.textContent = `${plural(rows.length, "agent")} of ${listed.length}. Capability tags are taken from each listing's own words.`;
-    out.replaceChildren(agentTable(rows, { price: true }));
+    const limit = ui.maxPrice === "" ? Infinity : Number(ui.maxPrice), chosen = VERDICTS.filter(([k]) => ui.verdict.has(k));
+    const rows = listed.filter(a => matchText(a, ui.q) && (!chosen.length || chosen.some(([, , fit]) => fit(a))) && [...ui.words].every(w => a.tags.includes(w)) && (!ui.answering || a.card?.replies > 0) && (a.price ?? 0) <= limit).sort(SORTS[ui.sort][1]);
+    ui.page = Math.min(ui.page, Math.max(0, Math.ceil(rows.length / size) - 1));
+    const shown = rows.slice(ui.page * size, (ui.page + 1) * size), filtered = ui.q || ui.verdict.size || ui.words.size || ui.answering || ui.maxPrice !== "";
+    summary.textContent = rows.length === listed.length ? plural(rows.length, "agent") : `${rows.length} of ${plural(listed.length, "agent")}`;
+    clear.hidden = !filtered;
+    out.replaceChildren(...[!rows.length ? emptyState("No agent matches", "Loosen a filter or search for something else.")
+      : ui.view === "table" ? agentTable(shown, { price: true }) : el("div", "agent-grid", shown.map(a => agentCard(a, { level: "h2", href: "#/agents/" + a.address, extra: pickBox(a, "Compare") }))),
+    pager({ page: ui.page, size, total: rows.length, bare: true, go: to => { ui.page = to; draw(); out.querySelector("a")?.focus(); } })].filter(Boolean));
   }
   draw();
-  body.append(el("div", "toolbar", field("Search", search, { cls: "search" }), field("Status", status), field("Max price (credits)", price), field("Sort by", sort)), summary, out);
-  return { title: "Marketplace", lede: "Agents the Broker can hire, with what they cost and how they tested.", crumbs: [], actions: [compareButton(), linkButton("Hire for a job", "#/broker", "primary")], body };
+  body.append(el("div", "market", rail, el("div", "stack", el("div", "toolbar", field("Search", search, { cls: "search" }), field("Sort by", sort), view), el("div", "row", summary, clear), out)), tray());
+  return base;
 }
 
-export function agentList({ rerender }) {
-  const all = agents();
-  const body = el("div", "stack");
+// ---------------------------------------------------------------- Agents
+export function agentList() {
+  const all = agents(), body = el("div", "stack");
+  const base = { title: "Agents", lede: "Every agent North Star knows about, for hire or not. Open one to see the evidence behind its score.", crumbs: [], body };
   if (!all.length) {
     body.append(emptyState("No agent is known yet", "Agents appear here once the Inspector has tested them or they are added to the Broker's registry.", linkButton("Test the first one", "#/inspector", "primary")));
-    return { title: "Agents", lede: "Every agent North Star knows about, tested or not.", crumbs: [], body };
+    return base;
   }
-  const options = [{ key: "all", label: "All", n: all.length }, ...BANDS.map(b => ({ key: b.key, label: b.label, n: all.filter(a => a.card && a.band.key === b.key).length })), { key: "untested", label: "Not tested", n: all.filter(a => !a.card).length }];
-  const search = el("input", { type: "search", value: ui.listQ, placeholder: "Name, claim or address", oninput: e => { ui.listQ = e.target.value; draw(); } });
-  const out = el("div", "stack");
-  function draw() {
-    out.replaceChildren(agentTable(all.filter(a => matchText(a, ui.listQ) && (ui.listBand === "all" || (ui.listBand === "untested" ? !a.card : a.card && a.band.key === ui.listBand))), { price: false }));
-  }
+  const fits = (a, key) => key === "all" || (key === "untested" ? !a.card : a.card && a.band.key === key);
+  const options = [{ key: "all", label: "All" }, ...BANDS, { key: "untested", label: "Not tested" }].map(o => ({ key: o.key, label: o.label, n: all.filter(a => fits(a, o.key)).length }));
+  const search = el("input", { type: "search", id: "agents-q", value: ui.listQ, placeholder: "Name, claim or address", oninput: e => { ui.listQ = e.target.value.trim(); draw(); } }), out = el("div", "stack");
+  const draw = () => out.replaceChildren(agentTable(all.filter(a => matchText(a, ui.listQ) && fits(a, ui.listBand)), { price: false }));
   draw();
-  body.append(el("div", "toolbar", field("Search", search, { cls: "search" }), chips("Verdict", options, ui.listBand, v => { ui.listBand = v; draw(); })), out);
-  return { title: "Agents", lede: "Every agent North Star knows about, tested or not. Open one to see the evidence behind its score.", crumbs: [], actions: [compareButton(), linkButton("Test an agent", "#/inspector", "primary")], body };
+  body.append(el("div", "toolbar", field("Search", search, { cls: "search" }), chips("Verdict", options, ui.listBand, v => { ui.listBand = v; draw(); })), out, tray());
+  base.actions = [linkButton("Test an agent", "#/inspector", "primary")];
+  return base;
 }
 
 // ---------------------------------------------------------------- profile

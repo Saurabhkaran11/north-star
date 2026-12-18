@@ -2,8 +2,9 @@
 import {
   el, store, need, agents, can, RANGES, inRange, mean, num, plural, when, shortAddr,
   badge, table, emptyState, errorState, skeleton, stat, card, linkButton, segmented, field, copyButton,
-  lineChart, stackChart, hbars, byDay, download, csv, BANDS,
+  download, csv, BANDS,
 } from "./core.js";
+import { lineChart, stackChart, hbars, buckets } from "./charts.js";
 import { demoBanner, toolName } from "./pages-agents.js";
 
 const ui = { range: "all", auditQ: "" };
@@ -38,7 +39,7 @@ export function analytics({ rerender }) {
     stat("Credits spent", num(jobs.reduce((s, j) => s + j.spent, 0)), `of ${num(jobs.reduce((s, j) => s + j.budget, 0))} budgeted`));
   body.append(stats);
 
-  const perDay = byDay(runs).map(g => ({ x: g.x, ok: g.items.filter(x => x.state === "succeeded").length, bad: g.items.filter(x => x.state === "failed").length, other: g.items.filter(x => !["succeeded", "failed"].includes(x.state)).length }));
+  const perDay = buckets(runs).map(g => ({ x: g.x, title: g.title, ok: g.items.filter(x => x.state === "succeeded").length, bad: g.items.filter(x => x.state === "failed").length, other: g.items.filter(x => !["succeeded", "failed"].includes(x.state)).length }));
   const tools = [...new Set(runs.map(x => x.agent))].map(a => { const mine = runs.filter(x => x.agent === a), fin = mine.filter(x => ["succeeded", "failed"].includes(x.state)); return { a, n: mine.length, ok: mine.filter(x => x.state === "succeeded").length, fin: fin.length, avg: mean(fin.map(secs)) }; });
   body.append(el("div", "grid two",
     card("Executions per day", stackChart(perDay, { label: "Executions by day" })),
@@ -47,7 +48,7 @@ export function analytics({ rerender }) {
 
   const verdicts = BANDS.map(b => ({ label: b.label, value: cards.filter(c => c.graded !== false && c.total >= b.min && c.total < (b.min === 70 ? 101 : b.min === 40 ? 70 : 40)).length }));
   verdicts.push({ label: "Quality not graded", value: cards.filter(c => c.graded === false).length });
-  const latency = byDay(cards.filter(c => c.median_latency_s != null)).map(g => ({ x: g.x, y: mean(g.items.map(c => c.median_latency_s)) }));
+  const latency = buckets(cards.filter(c => c.median_latency_s != null)).map(g => ({ x: g.x, title: g.title, y: mean(g.items.map(c => c.median_latency_s)) }));
   body.append(el("div", "grid two",
     card("Evaluation verdicts", cards.length ? hbars(verdicts) : el("p", "muted small", "No evaluations in this period.")),
     card("Agent reply time", el("p", "muted small", "Average of each day's median reply times, in seconds."), lineChart(latency, { label: "Average reply time by day", unit: "s" }))));
@@ -55,7 +56,7 @@ export function analytics({ rerender }) {
   const spend = new Map();
   for (const h of delivered) spend.set(h.name, (spend.get(h.name) || 0) + h.price);
   const spendRows = [...spend.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([label, value]) => ({ label, value }));
-  const scoreByDay = byDay(cards).map(g => ({ x: g.x, y: mean(g.items.map(c => c.total)) }));
+  const scoreByDay = buckets(cards).map(g => ({ x: g.x, title: g.title, y: mean(g.items.map(c => c.total)) }));
   body.append(el("div", "grid two",
     card("Credits paid, by agent", spendRows.length ? hbars(spendRows, { unit: " cr" }) : el("p", "muted small", "No credits were paid in this period.")),
     card("Average evaluation score", lineChart(scoreByDay, { label: "Average evaluation score by day", max: 100 }))));

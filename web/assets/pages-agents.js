@@ -2,8 +2,9 @@
 import {
   el, store, need, agents, band, BANDS, RANGES, inRange, mean, num, plural, when, ago, day, shortAddr,
   badge, statusBadge, stateBadge, scoreLine, evidence, table, emptyState, errorState, skeleton, stat, card, linkButton,
-  segmented, chips, field, copyButton, lineChart, stackChart, sparkline, byDay, download, WEIGHTS, PART_LABELS, toast, modal,
+  segmented, chips, field, copyButton, download, WEIGHTS, PART_LABELS, toast, modal,
 } from "./core.js";
+import { lineChart, stackChart, sparkline, buckets } from "./charts.js";
 
 const ui = { range: "all", q: "", status: "all", sort: "score", maxPrice: "", listBand: "all", listQ: "", picked: new Set() };
 const TOOL_NAMES = { "northstar-inspector": "Inspector", "northstar-listing-doctor": "Listing Doctor", "northstar-doctor": "Listing Doctor", "northstar-broker": "Broker", web: "Web app" };
@@ -46,8 +47,8 @@ export function overview({ rerender }) {
     return page(body, rerender);
   }
 
-  const trend = byDay(cards).map(g => ({ x: g.x, y: mean(g.items.map(c => c.total)) }));
-  const perf = byDay(runs).map(g => ({ x: g.x, ok: g.items.filter(x => x.state === "succeeded").length, bad: g.items.filter(x => x.state === "failed").length, other: g.items.filter(x => !["succeeded", "failed"].includes(x.state)).length }));
+  const trend = buckets(cards).map(g => ({ x: g.x, title: g.title, y: mean(g.items.map(c => c.total)) }));
+  const perf = buckets(runs).map(g => ({ x: g.x, title: g.title, ok: g.items.filter(x => x.state === "succeeded").length, bad: g.items.filter(x => x.state === "failed").length, other: g.items.filter(x => !["succeeded", "failed"].includes(x.state)).length }));
   body.append(el("div", "grid two",
     card("Agent reliability", el("p", "muted small", "Average score of every test run each day."), hist ? lineChart(trend, { label: "Average test score by day", max: 100 }) : skeleton(true)),
     card("Execution performance", el("p", "muted small", "Requests handled each day, by how they ended."), ex ? stackChart(perf, { label: "Executions by day" }) : skeleton(true))));

@@ -348,8 +348,7 @@ export function table({ label, columns, rows, pageSize = 10, sortBy = null, sort
     let data = [...rows];
     const col = columns.find(c => c.label === state.sortBy && c.sort);
     if (col) data.sort((a, b) => { const x = col.sort(a), y = col.sort(b); return (x < y ? -1 : x > y ? 1 : 0) * (state.sortDir === "asc" ? 1 : -1); });
-    const pages = pageSize ? Math.max(1, Math.ceil(data.length / pageSize)) : 1;
-    state.page = Math.min(state.page, pages - 1);
+    state.page = Math.min(state.page, pageSize ? Math.max(0, Math.ceil(data.length / pageSize) - 1) : 0);
     const shown = pageSize ? data.slice(state.page * pageSize, (state.page + 1) * pageSize) : data;
     const head = el("tr", {}, columns.map(c => {
       const th = el("th", { scope: "col", class: c.num ? "num" : "" });
@@ -363,11 +362,7 @@ export function table({ label, columns, rows, pageSize = 10, sortBy = null, sort
     const body = el("tbody", {}, shown.length ? shown.map(r => el("tr", {}, columns.map(c => { const v = c.cell(r); return el("td", c.num ? "num" : "", v == null ? "" : v); })))
       : el("tr", {}, el("td", { colSpan: columns.length, class: "muted" }, empty)));
     const kids = [el("table", {}, el("caption", "sr", label), el("thead", {}, head), body)];
-    if (pageSize && data.length > pageSize) {
-      kids.push(el("div", "pager", el("span", { role: "status" }, `${state.page * pageSize + 1} to ${Math.min(data.length, (state.page + 1) * pageSize)} of ${data.length}`),
-        el("div", "row", el("button", { class: "btn sm", type: "button", disabled: state.page === 0, onclick: () => { state.page--; draw(); refocus(0); } }, "Previous"),
-          el("button", { class: "btn sm", type: "button", disabled: state.page >= pages - 1, onclick: () => { state.page++; draw(); refocus(1); } }, "Next"))));
-    }
+    if (pageSize) { const p = pager({ page: state.page, size: pageSize, total: data.length, go: to => { const ahead = to > state.page; state.page = to; draw(); refocus(ahead ? 1 : 0); } }); if (p) kids.push(p); }
     wrap.replaceChildren(...kids);
   }
   draw();
@@ -447,6 +442,49 @@ export function modal(title, body) {
   d.showModal();
   return d;
 }
+/** A modal that slides in from the side: for detail beside the list it came from. */
+export function drawer(title, body) { const d = modal(title, body); d.classList.add("drawer"); return d; }
+
+/** Short explanations on hover, focus and touch. Anything can carry `data-tip`. Escape hides it. */
+let tipFor = null;
+const tooltip = el("div", { class: "tooltip", role: "tooltip", hidden: true });
+function showTip(node) {
+  if (node === tipFor) return;
+  tipFor = node; tooltip.hidden = !node; if (!node) return;
+  tooltip.textContent = node.dataset.tip; (node.closest("dialog") || document.body).append(tooltip);
+  const r = node.getBoundingClientRect(), t = tooltip.getBoundingClientRect(), side = node.dataset.tipSide === "right";
+  tooltip.style.left = (side ? r.right + 10 : Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2))) + "px";
+  tooltip.style.top = (side ? r.top + r.height / 2 - t.height / 2 : r.top - t.height - 8 > 8 ? r.top - t.height - 8 : r.bottom + 8) + "px";
+}
+addEventListener("pointerover", e => { if (e.pointerType !== "touch") showTip(e.target.closest?.("[data-tip]") || null); });
+addEventListener("focusin", e => { const t = e.target.closest?.("[data-tip]"); showTip(t && t.matches(":focus-visible") ? t : null); });
+addEventListener("click", e => showTip(e.target.closest?.(".help") || null));
+addEventListener("keydown", e => { if (e.key === "Escape") showTip(null); }, true);
+addEventListener("scroll", () => showTip(null), { capture: true, passive: true });
+export function tip(node, words, side) { node.dataset.tip = words; if (side) node.dataset.tipSide = side; return node; }
+export const help = words => tip(el("button", { class: "help", type: "button", "aria-label": words }, icon("M12 21a9 9 0 100-18 9 9 0 000 18zM9.6 9.5a2.5 2.5 0 114 2c-.9.6-1.6 1.1-1.6 2.2M12 16.8v.1")), words);
+
+/** One strip of figures in groups. groups: { title, items: [{ label, value, unit?, help?, href?, tone? }] } */
+export function metrics(groups) {
+  const strip = el("section", { class: "metrics", "aria-label": "Key figures" }, groups.map(g => { const n = el("div", "metric-group", el("h2", {}, g.title), el("dl", {}, g.items.map(m => el("div", "metric " + (m.tone || ""), el("dt", {}, m.href ? el("a", { href: m.href }, m.label) : m.label, m.help ? help(m.help) : null), el("dd", {}, m.value, m.unit ? el("small", {}, m.unit) : null))))); n.style.setProperty("--n", g.items.length); return n; }));
+  strip.style.setProperty("--cols", groups.reduce((n, g) => n + g.items.length, 0));
+  return strip;
+}
+/** "1 to 12 of 40" with Previous and Next. `go(page)` redraws. */
+export function pager({ page, size, total, go, bare = false }) {
+  const pages = Math.ceil(total / size); if (pages < 2) return null;
+  const button = (label, to, off) => el("button", { class: "btn sm", type: "button", disabled: off, onclick: () => go(to) }, label);
+  return el("div", "pager" + (bare ? " bare" : ""), el("span", { role: "status" }, `${page * size + 1} to ${Math.min(total, (page + 1) * size)} of ${total}`), el("div", "row", button("Previous", page - 1, page === 0), button("Next", page + 1, page >= pages - 1)));
+}
+/** Where a statement comes from. The same four labels everywhere. */
+export const SOURCES = {
+  creator: ["Stated by the creator", "", "Taken from the listing. Nobody has checked it."],
+  measured: ["Measured by the Inspector", "live", "Timed and counted by code during a real test."],
+  model: ["Language model's opinion", "ai", "Written or judged by a language model. It can be wrong."],
+  recorded: ["Recorded by the Broker", "live", "Taken from the stored steps and receipts of real jobs."],
+};
+export const source = kind => { const [label, tone, words] = SOURCES[kind]; return tip(badge(label, tone), words); };
+
 export function progress(text, started) {
   const clock = el("span", "muted small");
   const tick = () => { clock.textContent = `${Math.round((Date.now() - started) / 1000)}s so far`; };
@@ -503,53 +541,4 @@ export function receipt(j, heading = "h3") {
   if (j.unmet) box.append(el("p", "muted small", "Not covered by any agent: " + j.unmet));
   if (j.execution_id && heading === "h2") box.append(el("a", { class: "link no-print", href: "#/broker/job/" + j.execution_id }, "Open this job"));
   return box;
-}
-
-// ---- charts: small SVGs with a text alternative ----
-export function lineChart(points, { label, max = null, unit = "" } = {}) {
-  if (points.length < 2) return el("p", "muted small", points.length ? `One data point so far: ${num(points[0].y, 1)}${unit} on ${points[0].x}. A trend needs two.` : "No data in this period.");
-  const W = 560, H = 170, L = 34, B = 24, T = 10, R = 10;
-  const top = max ?? (Math.max(...points.map(p => p.y)) * 1.1 || 1);
-  const X = i => L + (W - L - R) * i / (points.length - 1), Y = v => T + (H - T - B) * (1 - v / top);
-  const g = svg("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${label}: ${points.map(p => `${p.x} ${num(p.y, 1)}${unit}`).join(", ")}` });
-  for (const f of [0, .5, 1]) g.append(svg("line", { class: f ? "grid-line" : "axis", x1: L, x2: W - R, y1: Y(top * f), y2: Y(top * f) }), Object.assign(svg("text", { x: L - 6, y: Y(top * f) + 4, "text-anchor": "end" }), { textContent: num(top * f) }));
-  g.append(svg("path", { class: "series", d: points.map((p, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(p.y).toFixed(1)}`).join(" ") }));
-  points.forEach((p, i) => {
-    g.append(svg("circle", { class: "pt", cx: X(i), cy: Y(p.y), r: 3.5 }));
-    if (points.length <= 8 || i === 0 || i === points.length - 1) g.append(Object.assign(svg("text", { x: X(i), y: H - 6, "text-anchor": i === 0 ? "start" : i === points.length - 1 ? "end" : "middle" }), { textContent: p.x }));
-  });
-  return g;
-}
-/** Stacked bars: rows of { x, ok, bad, other }. */
-export function stackChart(rows, { label, names = ["Succeeded", "Failed", "Other"] } = {}) {
-  if (!rows.length) return el("p", "muted small", "No data in this period.");
-  const W = 560, H = 170, L = 34, B = 24, T = 10, R = 10;
-  const top = Math.max(1, ...rows.map(r => r.ok + r.bad + r.other));
-  const slot = (W - L - R) / rows.length, bw = Math.min(42, slot * .6), Y = v => (H - T - B) * v / top;
-  const g = svg("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${label}: ${rows.map(r => `${r.x} ${r.ok} ${names[0].toLowerCase()}, ${r.bad} ${names[1].toLowerCase()}, ${r.other} ${names[2].toLowerCase()}`).join("; ")}` });
-  g.append(svg("line", { class: "axis", x1: L, x2: W - R, y1: H - B, y2: H - B }), Object.assign(svg("text", { x: L - 6, y: T + 4, "text-anchor": "end" }), { textContent: String(top) }), Object.assign(svg("text", { x: L - 6, y: H - B + 4, "text-anchor": "end" }), { textContent: "0" }));
-  rows.forEach((r, i) => {
-    let y = H - B; const x = L + slot * i + (slot - bw) / 2;
-    for (const [k, cls] of [["ok", "bar-ok"], ["bad", "bar-bad"], ["other", "bar-other"]]) { const h = Y(r[k]); if (h > 0) { y -= h; g.append(svg("rect", { class: cls, x, y, width: bw, height: Math.max(0, h - 1), rx: 2 })); } }
-    if (rows.length <= 10 || i % Math.ceil(rows.length / 8) === 0) g.append(Object.assign(svg("text", { x: x + bw / 2, y: H - 6, "text-anchor": "middle" }), { textContent: r.x }));
-  });
-  const legend = el("ul", "legend");
-  [["var(--pass)", names[0]], ["var(--fail)", names[1]], ["var(--edge)", names[2]]].forEach(([c, n]) => { const sw = el("i"); sw.style.background = c; legend.append(el("li", {}, sw, n)); });
-  return el("div", {}, g, legend);
-}
-export function sparkline(values) {
-  if (values.length < 2) return el("span", "muted small", values.length ? "1 test" : "");
-  const W = 88, H = 24, max = 100;
-  const d = values.map((v, i) => `${i ? "L" : "M"}${(2 + (W - 4) * i / (values.length - 1)).toFixed(1)} ${(2 + (H - 4) * (1 - v / max)).toFixed(1)}`).join(" ");
-  return svg("svg", { class: "spark", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Scores over ${values.length} tests: ${values.map(v => Math.round(v)).join(", ")}` }, svg("path", { d }));
-}
-export function hbars(rows, { max, unit = "" } = {}) {
-  const top = max ?? Math.max(1, ...rows.map(r => r.value));
-  return el("div", "stack tight", rows.map(r => { const f = el("i"); f.style.width = (100 * r.value / top) + "%"; return el("div", "hbar", el("span", "wrap", r.label), el("span", { class: "bar", "aria-hidden": "true" }, f), el("span", {}, `${num(r.value, r.digits ?? 0)}${unit}`)); }));
-}
-/** Group rows by local calendar day, oldest first. */
-export function byDay(rows, key = "created_at") {
-  const groups = new Map();
-  for (const r of [...rows].sort((a, b) => (a[key] < b[key] ? -1 : 1))) { const d = day(r[key]); if (!groups.has(d)) groups.set(d, []); groups.get(d).push(r); }
-  return [...groups.entries()].map(([x, items]) => ({ x, items }));
 }

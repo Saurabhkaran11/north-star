@@ -31,6 +31,20 @@ the last change, and keep the exact commands and their result lines. In this rep
 .venv/bin/python evals/inspector_judge/run_eval.py --self-test
 ```
 
+Record the total number of test cases that passed (and failed or were skipped) from each
+result line, for example "18 passed, 0 failed".
+
+If the change touches anything a person looks at (the web app, a chat reply format), take
+screenshots of it working, after the last change:
+
+```bash
+.venv/bin/python scripts/webapp.py --demo &        # then capture with Playwright or headless Chrome
+```
+
+Save them under `docs/screenshots/` with names that say what they show
+(`web-test-an-agent.png`), commit them with the change, and look at each one before using
+it. Capture at least the main screen and one completed flow.
+
 ## 2. Write the description
 
 Use this structure. Drop a section only when it truly has nothing to say.
@@ -40,10 +54,22 @@ Use this structure. Drop a section only when it truly has nothing to say.
 Two or three sentences: what this PR does and why, for someone who has not seen the work.
 
 ## What changed
-Grouped by area, not by file. One line per change, saying what it does.
+Grouped by area, not by file. Bullet points, one line per change, saying what it does.
+
+## Screenshots
+One image per screen or flow, each with a one-line caption. Only when the change is visible.
+![Test an agent](https://github.com/<owner>/<repo>/blob/<branch>/docs/screenshots/<file>.png?raw=true)
 
 ## How it was tested
-Each command that was run and its result line, copied from the output.
+**Total: N test cases passed, 0 failed** (state the real numbers first).
+Then a table: each command that was run and its result line, copied from the output.
+
+## Checklist
+- [x] Unit tests pass (N of N)
+- [x] End-to-end check passes
+- [x] Screenshots are from this version
+- [x] No secrets in the diff
+- [ ] Anything not done or not verified stays unticked, with the reason beside it
 
 ## Not tested
 What was not exercised and why (no credentials, needs a live service, out of scope).
@@ -71,7 +97,12 @@ and Broker agents"), no ticket prefix unless the repo uses them.
   none are in the diff (`git diff <base>...HEAD | grep -iE "api[_-]?key|secret|seed="`).
 - Call out anything a reviewer must do by hand: migrations, new environment variables,
   accounts to create.
-- Keep it scannable: short lines, tables for commands and results when there are several.
+- Keep it scannable: bullet points, short lines, tables for commands and results.
+- Checklist: tick a box only for something checked in this session. Leave the rest
+  unticked with the reason; an unticked box is information, not a failure.
+- Always state the total number of test cases passed.
+- Screenshots must show the working app at the commit being reviewed. Use absolute
+  `blob/<branch>/...?raw=true` links so they render in the PR; relative paths do not.
 
 ## 4. Deliver
 

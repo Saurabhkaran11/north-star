@@ -162,6 +162,11 @@ code { overflow-wrap: anywhere; }
 .lines .failed .item > span, .lines .failed .price { color: var(--bad-text); text-decoration: line-through; }
 .total { display: flex; justify-content: space-between; gap: var(--s4); border-top: 1.5px solid var(--text); padding-top: var(--s3); font-weight: 650; }
 
+/* ---- the surface a run is drawn on, the same on the public page and in the Broker ---- */
+.night { background: var(--navy); color: var(--navy-text);
+  --surface: #111D3F; --text: #F3F6FC; --muted: #A4B2CC; --line: #25335E; --edge: #7387B5; --track: #2B3A66; --link: #A9C4FF; --focus: #8FB2FF; --primary: #6C9BFF;
+  --ok: #2DB584; --ok-bg: #0F3A35; --ok-text: #7FE0B5; --bad: #E2596A; --bad-bg: #4A1B2B; --bad-text: #FFA3A9; --info-bg: #1C3570; --info-text: #A9C4FF; --neutral-bg: #26345F; --neutral-text: #CBD5E6; }
+
 /* ---- execution graph: columns of nodes, edges measured from where the nodes land ---- */
 .flow-frame { overflow-x: auto; }
 .flow { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(12.5rem, 1fr); gap: var(--s8); align-items: center; padding: var(--s2) 2px; min-width: min-content; }

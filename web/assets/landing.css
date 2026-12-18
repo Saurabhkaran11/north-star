@@ -93,9 +93,6 @@ th, td { text-align: left; vertical-align: top; font-weight: 400; }
 .cmp td { font-variant-numeric: tabular-nums; } .cmp .bar { display: block; height: .5rem; background: var(--track); border-radius: 3px; overflow: hidden; margin: .4rem 0 .35rem; } .cmp .bar i { display: block; height: 100%; } .cmp .bar i:not(.hatch) { background: var(--measured); }
 
 /* ---- the run ---- */
-.night { background: var(--navy); color: var(--navy-text);
-  --surface: #111D3F; --text: #F3F6FC; --muted: #A4B2CC; --line: #25335E; --edge: #7387B5; --track: #2B3A66; --link: #A9C4FF; --focus: #8FB2FF; --primary: #6C9BFF;
-  --ok: #2DB584; --ok-bg: #0F3A35; --ok-text: #7FE0B5; --bad: #E2596A; --bad-bg: #4A1B2B; --bad-text: #FFA3A9; --info-bg: #1C3570; --info-text: #A9C4FF; --neutral-bg: #26345F; --neutral-text: #CBD5E6; }
 .night .spread { align-items: end; }
 .run-graph { min-height: 23rem; display: grid; align-items: center; } .run-graph .flow-node { min-height: 5.5rem; align-content: start; }
 .run-foot { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--s6) var(--s8); border-top: 1px solid var(--line); padding-top: var(--s6); }

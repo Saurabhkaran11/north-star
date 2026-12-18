@@ -1,6 +1,6 @@
 // How a job is drawn. The Broker's job page and the public page both use this, so the
 // preview a visitor sees is the product itself, fed a recorded run.
-import { el, svg, badge, agents, plural, LIVE } from "./core.js";
+import { el, svg, badge, agents, plural, secs, stateName, LIVE } from "./core.js";
 
 // ---------------------------------------------------------------- what each recorded step means
 export const EVENT_TEXT = {
@@ -42,6 +42,41 @@ export function partsOf({ execution: x, events, job }) {
   return parts;
 }
 
+// ---------------------------------------------------------------- where the job has got to
+const ENDED = ["succeeded", "failed", "cancelled", "interrupted", "rejected"];
+/** The stages a job goes through, each with the time its recorded steps say it took. */
+export function stagesOf({ execution: x, events }) {
+  const at = kind => { const e = events.find(v => v.kind === kind); return e ? new Date(e.at) : null; };
+  const asked = at("awaiting_approval"), planned = at("planned"), over = ENDED.includes(x.state);
+  const list = [["Queued", at("received") || new Date(x.created_at)], ["Planning", at("running")], ...(asked ? [["Awaiting approval", asked]] : []),
+    ["Running", at("agent_started") || (asked ? at("plan_approved") : planned)], [over ? stateName(x.state) : "Completed", over ? new Date(events.at(-1)?.at || x.updated_at) : null]];
+  const reached = list.findLastIndex(([, t]) => t);
+  return list.map(([name, t], i) => {
+    const next = list.slice(i + 1).find(([, n]) => n)?.[1], end = i === list.length - 1;
+    const state = i === reached ? (over ? (x.state === "succeeded" ? "done" : "bad") : "now") : t ? "done" : over ? "missed" : "todo";
+    return { name, state, seconds: !end && t && next ? (next - t) / 1000 : null };
+  });
+}
+export const stageName = view => stagesOf(view).find(s => s.state === "now")?.name || stateName(view.execution.state);
+export function stages(view) {
+  return el("ol", { class: "stages", "aria-label": "Stages of this job" }, stagesOf(view).map(s => el("li", { class: s.state, "aria-current": s.state === "now" ? "step" : undefined },
+    el("b", {}, s.name), el("span", {}, s.state === "now" ? "Now" : s.state === "missed" ? "Not reached" : s.state === "todo" ? "To come" : s.seconds == null ? "" : secs(s.seconds)))));
+}
+/** When each agent worked, on one clock. Drawn only from the recorded start and check of each part. */
+export function agentTimes({ events, execution: x }, parts) {
+  const rows = parts.map(p => {
+    const of = kind => events.find(e => e.kind === kind && e.data?.agent === p.name), from = of("agent_started"), to = of("agent_checked");
+    return from && { p, from: new Date(from.at), to: to ? new Date(to.at) : LIVE.includes(x.state) ? new Date(Math.max(Date.now(), new Date(events.at(-1).at))) : new Date(events.at(-1).at), open: !to };
+  }).filter(Boolean);
+  if (!rows.length) return null;
+  const start = Math.min(...rows.map(r => r.from)), span = Math.max(.001, Math.max(...rows.map(r => r.to)) - start);
+  return el("ul", "times", rows.map(({ p, from, to, open }) => {
+    const bar = el("i", p.tone || "live"), took = (to - from) / 1000;
+    bar.style.marginLeft = `${100 * (from - start) / span}%`; bar.style.width = `${Math.max(.8, 100 * (to - from) / span)}%`;
+    return el("li", {}, el("span", "wrap", p.name), el("span", { class: "track", "aria-hidden": "true" }, bar), el("span", "nums", open && LIVE.includes(x.state) ? `${secs(took)} so far` : secs(took)), el("span", "sr", `, started ${secs((from - start) / 1000)} after the first agent`));
+  }));
+}
+
 // ---------------------------------------------------------------- the graph
 /** Columns of nodes with curved edges. The edges are measured from where the nodes land, and
     again whenever the size changes. On a phone the columns stack and the text says the order. */
@@ -76,6 +111,7 @@ export function jobFlow(view, parts, { link = true } = {}) {
   const tone = p => p.tone || "idle";
   const node = p => ({ id: key(p.name), tone: tone(p), body: [
     el("header", {}, link && p.address ? el("a", { class: "title", href: "#/agents/" + p.address }, p.name) : el("span", {}, p.name), badge(p.state, { ok: "pass", bad: "fail", live: "live" }[p.tone] || "")),
+    p.part ? el("span", {}, p.part) : null,
     el("span", "muted", [p.creator ? `by ${p.creator}` : "", p.price == null ? "" : plural(p.price, "credit"), p.attempts > 1 ? `${p.attempts} attempts` : ""].filter(Boolean).join(", ")),
     p.replaces ? el("span", {}, `Stands in for ${p.replaces}`) : null,
     p.depends_on?.length ? el("span", {}, `Uses the result of ${p.depends_on.map(n => parts.find(q => key(q.name) === n)?.name || n).join(" and ")}`) : null,

@@ -51,7 +51,7 @@ export const when = iso => (iso ? new Date(iso).toLocaleString([], { month: "sho
 export const day = iso => new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
 export const num = (n, digits = 0) => (n == null || Number.isNaN(n) ? "n/a" : Number(n).toLocaleString([], { maximumFractionDigits: digits, minimumFractionDigits: digits }));
 /** A measured duration. Very fast replies say so instead of showing "0.0s". */
-export const secs = s => (s == null ? "n/a" : s < .1 ? "under 0.1s" : `${num(s, 1)}s`);
+export const secs = s => (s == null ? "n/a" : s < .1 ? "under 0.1s" : s < 90 ? `${num(s, 1)}s` : s < 5400 ? `${Math.floor(Math.round(s) / 60)} min ${Math.round(s) % 60}s` : `${num(s / 3600, 1)} hours`);
 export const plural = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
 export function ago(iso) {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;

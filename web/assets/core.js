@@ -238,7 +238,7 @@ export function evidence(card) {
 /** A sortable, paged table. columns: { label, cell(row), sort?(row), num? } */
 export function table({ label, columns, rows, pageSize = 10, sortBy = null, sortDir = "desc", empty = "Nothing to show." }) {
   const state = { page: 0, sortBy, sortDir };
-  const wrap = el("div", "table-wrap");
+  const wrap = el("div", { class: "table-wrap", tabIndex: 0, role: "region", "aria-label": label }); // focusable, so it can be scrolled from the keyboard
   const refocus = i => { const b = wrap.querySelectorAll(".pager button"); (b[i] && !b[i].disabled ? b[i] : b[1 - i])?.focus(); };
   function draw() {
     let data = [...rows];
@@ -276,7 +276,7 @@ export function errorState(error, retry) {
     retry ? el("button", { class: "btn sm", type: "button", onclick: retry }, "Try again") : null);
 }
 export const skeleton = (tall = false) => el("div", { class: "skeleton", "aria-busy": "true", "aria-label": "Loading" }, el("i", tall ? "tall" : ""), el("i"), el("i"));
-export function stat(label, value, hint) { return el("div", "stat", el("dt", {}, label), el("dd", {}, value), hint ? el("span", "hint", hint) : null); }
+export function stat(label, value, hint) { return el("div", "stat", el("dt", {}, label), el("dd", {}, value), hint ? el("dd", "hint", hint) : null); }
 export function card(title, ...children) { return el("section", "card stack", title ? el("h2", {}, title) : null, ...children); }
 export function linkButton(label, href, cls = "") { return el("a", { class: "btn " + cls, href }, label); }
 

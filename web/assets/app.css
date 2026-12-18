@@ -154,9 +154,9 @@ code { font: inherit; background: var(--sunken); padding: 0 .3rem; border-radius
 .grid.split { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; }
 .stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); padding: var(--s3) var(--s4); display: grid; gap: 2px; align-content: start; box-shadow: var(--lift); }
 .stat dt { color: var(--muted); font-size: var(--t-sm); font-weight: 600; }
-.stat dd { margin: 0; font-size: var(--t-xl); font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
+.stat dd:not(.hint) { margin: 0; font-size: var(--t-xl); font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
 .stat dd small { font-size: var(--t-sm); font-weight: 400; color: var(--muted); letter-spacing: 0; }
-.stat .hint { font-size: var(--t-xs); color: var(--muted); }
+.stat .hint { margin: 0; font-size: var(--t-xs); color: var(--muted); }
 dl.stats { margin: 0; }
 .kv { margin: 0; display: grid; grid-template-columns: minmax(8rem, auto) minmax(0, 1fr); gap: var(--s2) var(--s5); }
 .kv dt { color: var(--muted); }

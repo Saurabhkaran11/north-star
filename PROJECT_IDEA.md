@@ -73,4 +73,6 @@ Three agents that work alone and together:
 - **The platform tests for the seller, not the buyer.** Agentverse's Testing tab lets an owner score their own agent against its README. North Star lets anyone test any agent against its listing before paying.
 - **Judge design.** Current guidance on model-based graders favours yes/no checks over 1-5 scales, code checks where code can decide, and calibration against human labels. The rubric follows the first two; the human-label check is still to do.
 
-Sources: https://arxiv.org/abs/2606.26028 , https://arxiv.org/pdf/2609.02992 , https://arxiv.org/abs/2605.00073 , https://docs.agentverse.ai/documentation/agent-optimization/evaluate-agents-qa-agent , https://arize.com/blog/when-to-use-llm-as-a-judge/
+These points come from search summaries of the sources below, not a full read of each paper; check the papers before quoting them to judges.
+
+Sources: https://arxiv.org/abs/2606.26028 , https://arxiv.org/pdf/2610.12948 , https://arxiv.org/pdf/2609.02992 , https://arxiv.org/abs/2605.00073 , https://docs.agentverse.ai/documentation/agent-optimization/evaluate-agents-qa-agent , https://arize.com/blog/when-to-use-llm-as-a-judge/

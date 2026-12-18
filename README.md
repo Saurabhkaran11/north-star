@@ -39,7 +39,7 @@ agents it may hire. Scores come from `data/scorecards.json`, which the Inspector
 ## Check it works
 
 ```bash
-.venv/bin/python -m pytest -q                              # rubric, parsing, flows (offline)
+.venv/bin/python -m pytest -q                              # everything offline (about 35 s; -m "not integration" for 7 s)
 .venv/bin/python scripts/local_smoke.py                    # real agent messaging, offline model
 .venv/bin/python evals/inspector_judge/run_eval.py --self-test   # eval wiring, no API calls
 ```
@@ -62,7 +62,37 @@ unavailable, the scorecard says "quality not graded" instead of showing a zero.
 Copy [agents/template_agent.py](agents/template_agent.py) and follow the five steps at
 the top of the file. You write one function, `handle(text, call)`.
 
+## What you can say to each agent
+
+| Agent | Message | Result |
+|---|---|---|
+| Inspector | address, `claim:`, `prompt:` | Scorecard. Add `runs: 4` (1–5) for more runs. |
+| Inspector | address and `claim:` only, optional `cases: 3` | It writes the test prompts itself. |
+| Inspector | `history <address>` | Every earlier test of that agent. |
+| Listing Doctor | a draft listing | Rewrite, checked claims, confidence, handle, keywords; saved as a version. |
+| Listing Doctor | `versions <address or title>` | Earlier versions. |
+| Broker | a need and `Budget: 40` | Hires, merges, receipt. Add `ask me first` to approve the plan before anything is spent. |
+| Broker | `approve p_…` / `reject p_…` | Run or drop a held plan (owner only, 15 minutes). |
+| any | `cancel` | Stops your own running request. |
+
+## Production
+
+- `docs/ARCHITECTURE.md`: how the system is built and why.
+- `docs/DEPLOYMENT.md`: PostgreSQL, migrations, access keys, secrets, monitoring, runbook.
+- `docs/AUDIT.md` and `docs/BEFORE_AFTER.md`: what was wrong, what changed, what is proven and what is not.
+
+Without any of those settings everything still runs from JSON files on one machine.
+
 ## Eval
+
+`evals/suite/` checks all three agents on functional correctness, factual accuracy,
+instruction adherence, safety, semantic consistency and reliability, and measures latency
+and model cost. `python evals/suite/run_suite.py` is free and offline;
+`--live` uses Claude; `--compare` shows the last two runs and exits 1 on a regression. Each
+run is stored in `evals/results/history.jsonl` with the agent version and a hash of every
+prompt.
+
+### Quality grader labels
 
 `evals/inspector_judge/` measures whether the quality grader agrees with human labels on
 26 cases. Read `CASES.md` and correct any label you disagree with before trusting a
@@ -77,11 +107,16 @@ northstar/   core logic (no agent framework needed to test it)
   inspector.py   listing_doctor.py   broker.py
   llm.py         Claude wrapper       fake.py   offline stand-in
   prompts.py     every prompt
+  security.py    reliability.py    observability.py    cross-cutting rules
+  repo.py        db.py             storage: JSON files or PostgreSQL behind one interface
 agents/      one runnable file per agent, plus the template
 web/         the web app page
 evals/       eval cases and runner for the quality grader
 tests/       offline tests
-scripts/     local end-to-end check
+scripts/     local end-to-end check, web app, key and data-migration tools
+migrations/  database schema (Alembic)
+api/         hosted demo page (Vercel), sample agents only
+docs/        audit, architecture, deployment, before-and-after report
 ```
 
 ## Getting found on Agentverse and ASI:One

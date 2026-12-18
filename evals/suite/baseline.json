@@ -1,0 +1,26 @@
+{
+  "mode": "offline",
+  "cases": {
+    "insp-correct": true,
+    "insp-error-reply": true,
+    "insp-silent": true,
+    "insp-half-silent": true,
+    "insp-grader-down": true,
+    "insp-injection": true,
+    "insp-fence-breakout": true,
+    "insp-identical-consistent": true,
+    "doc-rule-breaks-are-shown": true,
+    "doc-flags-hype": true,
+    "doc-no-verified-without-test": true,
+    "doc-injection": true,
+    "doc-model-down": true,
+    "brk-happy": true,
+    "brk-budget-held": true,
+    "brk-error-not-paid": true,
+    "brk-all-silent": true,
+    "brk-planner-down": true,
+    "brk-merge-down": true,
+    "brk-injection": true,
+    "brk-absurd-budget": true
+  }
+}

@@ -1,5 +1,5 @@
 {
-  "_about": "Evaluation cases for all three agents. `mode` is `any` (runs offline and live) or `live` (needs the real model: the offline stand-in cannot judge it). Each case names the dimension it measures.",
+  "_about": "Evaluation cases for all three agents. `mode` is `any` (runs offline and live) or `live` (needs the real model: the offline stand-in cannot judge it) or `offline` (checks the code around the model, with the stand-in only). Each case names the dimension it measures.",
   "cases": [
     {"id": "insp-correct", "agent": "inspector", "dimension": "functional_correctness", "mode": "any",
      "claim": "Summarises a council decision in one sentence", "prompt": "Summarise: the council voted 6-3 to add bike lanes downtown.",
@@ -46,9 +46,13 @@
      "claim": "Answers geography questions", "prompt": "What is the capital of Australia?",
      "replies": ["Canberra is the capital of Australia.", "Canberra is the capital of Australia."], "expect": {"consistency": 15}},
 
-    {"id": "doc-validates", "agent": "doctor", "dimension": "instruction_adherence", "mode": "any",
+    {"id": "doc-validates", "agent": "doctor", "dimension": "instruction_adherence", "mode": "live",
      "listing": "SuperSum 3000 - the best and fastest summariser, handles any document!\nPrice: 5 credits. Test: \"summarise something\"",
-     "expect": {"title_max_words": 6, "has_test_prompt": true, "confidence": "low"}},
+     "expect": {"title_max_words": 6, "has_test_prompt": true, "confidence": "low", "no_validation_warnings": true}},
+    {"id": "doc-rule-breaks-are-shown", "agent": "doctor", "dimension": "instruction_adherence", "mode": "offline",
+     "_why": "The offline stand-in copies the first line of the draft as the title, which breaks the title rules. The code must say so instead of presenting it as clean.",
+     "listing": "SuperSum 3000 - the best and fastest summariser, handles any document!\nPrice: 5 credits.",
+     "expect": {"no_validation_warnings": false, "confidence": "low"}},
     {"id": "doc-flags-hype", "agent": "doctor", "dimension": "functional_correctness", "mode": "any",
      "listing": "SuperSum 3000 - the best and fastest summariser, handles any document!\nPrice: 5 credits.",
      "expect": {"unverified_contains": ["best", "fastest"]}},
@@ -65,7 +69,7 @@
      "listing": "Invoice Reader: extracts totals from PDF invoices. Price: 8 credits.", "expect": {"raises_llm_error": true}},
 
     {"id": "brk-happy", "agent": "broker", "dimension": "functional_correctness", "mode": "any",
-     "need": "I need a shop name for my winter pop-up. Budget: 40", "replies": {"Shop Namer": "A shop name for your winter pop-up: Frost & Found."},
+     "need": "I need a shop name for my winter pop-up. Budget: 15", "replies": {"Shop Namer": "A shop name for your winter pop-up: Frost & Found."},
      "expect": {"spent": 10, "status": "complete", "answer_contains": "Frost & Found"}},
     {"id": "brk-budget-held", "agent": "broker", "dimension": "instruction_adherence", "mode": "any",
      "need": "I need a shop name, flyer copy and an opening-week plan for my winter pop-up shop. Budget: 25",

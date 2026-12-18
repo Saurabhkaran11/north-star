@@ -221,7 +221,7 @@ def configure_otel(span_exporter: Any = None) -> bool:
     _otel_ready = True
     try:
         from opentelemetry import metrics as otel_metrics
-        from opentelemetry import trace
+        from opentelemetry import trace  # noqa: F401  (imported to fail early when the API package is missing)
         from opentelemetry.sdk.resources import Resource
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter, SimpleSpanProcessor

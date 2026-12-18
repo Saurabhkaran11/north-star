@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from northstar import broker, config, listing_doctor, scoring
+from northstar import broker, listing_doctor, scoring
 from northstar.broker import Approvals, BrokerPlan, BudgetGuard, PlanStep, capability_match, enforce, parse_need, run_broker, waves
 from northstar.fake import FakeLLM
 from northstar.inspector import InspectRejected, InspectRequest, history_text, identity_problem, inspect, parse_request, trend_line

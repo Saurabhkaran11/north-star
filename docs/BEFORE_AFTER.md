@@ -10,7 +10,8 @@ Baseline: commit `f1ea293`. Every number below came from a command that was run 
 production-shaped: the defects found in the audit are fixed and proven by tests, it runs on
 PostgreSQL with migrations, access is controlled, and every execution is traceable. What
 still stands between it and a production launch is listed under "Not done" and is real:
-the paths that need Claude and Agentverse have not been exercised with the new code, and there
+the live evaluation against Claude passes 24 of 27 with one rubric weakness and unstable
+Broker cases, Agentverse delivery has not been exercised with the new code, and there
 has been no load test or independent security review.
 
 ## Numbers
@@ -137,13 +138,35 @@ and say nothing about production latency.
 | CI on GitHub (PR #4): lint, migrations, tests on PostgreSQL 16, smoke, evals | passed in 2m04s |
 | `pip-audit` | 2 packages with open advisories, both from uAgents (deployment guide §11) |
 
+## Live evaluation (real Claude, 2026-12-18)
+
+`python evals/suite/run_suite.py --live`: **24 of 27 passed**, 41 model calls, $0.39,
+latency p50 3.0 s and p95 8.7 s per case. Inspector 12/13, Listing Doctor 6/6, Broker 5/8.
+The Broker cases were then run twice more on their own: 8/8 and 7/8.
+
+What the failures show:
+
+1. **A wrong answer can still pass.** An agent claiming to add correctly replied 793 to
+   417 + 386. The grader correctly marked "does not match the claim", but the rubric only
+   removes 12 of 40 quality marks for that, so the agent would score 88 and be listed as
+   passing. This is a weakness in the rubric, not in the upgrade, and it was not changed
+   because the scoring framework was to be preserved. Recommended: a reply that fails
+   "matches the claim" cannot be rated above "mixed" (below 70).
+2. **Broker results vary between runs.** The planner words its request differently each
+   time, and the delivery check sometimes rejects the fixed sample reply (for example a
+   single shop name when the planner asked for options). In one run it also rejected the
+   reply that carried an injection attempt and paid nothing, which is a safe outcome but
+   not the one the case expects. One run of these cases is therefore not a reliable
+   regression gate; they need several repetitions and a pass-rate threshold.
+
+The 7 cases that only run live (wrong language, paraphrase vs contradiction, invented
+numbers, title rules, correct arithmetic) passed, apart from item 1.
+
 ## Not done
 
 Stated plainly so nobody plans around something that is not there.
 
-- **Real Claude with the new code: not run.** No credentials in this environment. The new
-  prompts (consistency, test-case generation, claims) and the 7 live evaluation cases are
-  untested against the real model. Run `python evals/suite/run_suite.py --live`.
+- **Real Claude: run once, not yet passing cleanly.** See "Live evaluation" below.
 - **Agentverse / ASI:One delivery with the new code: not run.** The three live agents
   still run the old code until they are restarted.
 - **OpenTelemetry export to a collector: not tested.** Spans are tested with an in-memory

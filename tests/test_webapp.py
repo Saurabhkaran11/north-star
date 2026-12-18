@@ -7,7 +7,6 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -41,7 +40,7 @@ class Server:
             return {"ok": True, "reply": f"reply to {user}", "seconds": 0.1}
 
         module.ask_gateway = stub
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), module.Handler)
+        self.httpd = module.WebServer(("127.0.0.1", 0), module.Handler)
         self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
@@ -246,3 +245,21 @@ def test_history_and_execution_detail_respect_access(secured):
     assert secured.call("/api/execution?id=x_detail", user="root")[0] == 200
     assert secured.call("/api/execution?id=x_detail", user="bob")[0] == 404  # not theirs: same answer as "does not exist"
     assert secured.call("/api/execution?id=nope", user="alice")[0] == 404 and secured.call("/api/execution", user="alice")[0] == 404
+
+
+def test_many_people_can_open_the_app_at_once(open_local):
+    """Found by loading the page in several browsers: waiting connections were reset."""
+    import socket
+
+    # Hold the accept loop still, so every connection has to wait in the queue.
+    open_local.httpd.shutdown()
+    address = open_local.httpd.server_address
+    waiting = [socket.create_connection(address, timeout=3) for _ in range(60)]
+    threading.Thread(target=open_local.httpd.serve_forever, daemon=True).start()
+    try:
+        for s in waiting:
+            s.sendall(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        assert all(b" 200 " in s.recv(64) for s in waiting)
+    finally:
+        for s in waiting:
+            s.close()

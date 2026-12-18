@@ -135,6 +135,14 @@ def ask_gateway(tool: str, text: str, user: str = "", correlation_id: str = "") 
         return {"ok": False, "reply": f"The web app could not reach the agents ({e}).", "seconds": 0.0}
 
 
+class WebServer(ThreadingHTTPServer):
+    """The standard library queues only 5 waiting connections and resets the rest. One page
+    load opens several at once, so a few people opening the app together got a blank page."""
+
+    request_queue_size = 128
+    daemon_threads = True
+
+
 class Handler(BaseHTTPRequestHandler):
     def _principal(self, permission: str) -> security.Principal | None:
         """The caller if they may do this; otherwise a 401 or 403 has been sent."""
@@ -268,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve_page():
-    ThreadingHTTPServer(("127.0.0.1", WEB_PORT), Handler).serve_forever()
+    WebServer(("127.0.0.1", WEB_PORT), Handler).serve_forever()
 
 
 def sample_agent(name: str, reply: str | None) -> Agent:

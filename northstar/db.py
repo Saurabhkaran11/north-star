@@ -57,7 +57,7 @@ class Execution(Base):
     owner: Mapped[str] = mapped_column(String(120), index=True)
     sender: Mapped[str] = mapped_column(String(120), default="")
     state: Mapped[str] = mapped_column(String(24), index=True)
-    idempotency_key: Mapped[str] = mapped_column(String(120), default="")
+    idempotency_key: Mapped[str] = mapped_column(String(160), default="")  # agent:sender:message id, or web:owner:key
     summary: Mapped[str] = mapped_column(String(200), default="")
     error: Mapped[str] = mapped_column(String(500), default="")
     input: Mapped[str] = mapped_column(Text, default="")  # what was asked, in full

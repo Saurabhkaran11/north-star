@@ -330,3 +330,63 @@ def test_execution_actions_check_role_owner_and_state(secured):
     _, view, _ = secured.call("/api/executions", user="alice", body={**begin, "key": "key-00002"})
     assert view["execution"]["state"] == "failed" and view["execution"]["result"] == "That agent is not running."
     assert webapi.TOOLS == secured.module.TOOLS
+
+
+def test_an_unexpected_error_is_answered_with_a_reference_and_logged(secured, monkeypatch, caplog):
+    def broken(*a, **k):
+        raise RuntimeError("password=hunter2hunter2")
+
+    monkeypatch.setattr(secured.module.webapi, "base_snapshot", broken)
+    monkeypatch.setattr(observability.log, "propagate", True)
+    status, body, headers = secured.call("/api/data", "alice")
+    assert status == 500 and headers["X-Request-ID"].startswith("r_")
+    assert headers["X-Request-ID"] in body["reply"] and "hunter2" not in body["reply"] and "RuntimeError" not in body["reply"]
+    lines = [r.fields for r in caplog.records if r.getMessage() == "http request"]
+    assert lines[-1]["status"] == 500 and lines[-1]["request_id"] == headers["X-Request-ID"] and lines[-1]["failure"] == "RuntimeError"
+
+
+def test_a_database_that_is_down_is_said_to_be_down(monkeypatch):
+    server = Server(load_webapp(monkeypatch, with_keys=False))
+    try:
+        monkeypatch.setenv("NORTHSTAR_DATABASE_URL", "postgresql+psycopg://nobody@127.0.0.1:1/none")
+        assert server.call("/healthz")[0] == 503
+        status, body, _ = server.call("/api/data")
+        assert status == 503 and "Storage is not reachable" in body["reply"] and "127.0.0.1" not in body["reply"]
+    finally:
+        server.close()
+
+
+def test_failures_of_agents_in_other_processes_are_in_the_metrics(secured):
+    from northstar import reliability
+    from northstar.repo import get_repository
+    from northstar.runtime import audit
+
+    log = reliability.Executions(get_repository())
+    for state in ("succeeded", "failed"):
+        ctx = reliability.RequestContext(agent="northstar-broker", owner="someone")
+        log.start(ctx, kind="chat", summary="s")
+        log.finish(ctx.execution_id, state)
+    audit(get_repository(), "model.usage", target="northstar-broker", calls=3, failed=1, cost_usd=0.5)
+    observability.metrics.reset()  # nothing was counted in this process
+    stored = secured.call("/api/metrics", "root")[1]["stored"]
+    assert stored["agents"]["northstar-broker"] == {"executions": 2, "failed": 1, "active": 0, "failure_rate": 0.5}
+    assert stored["llm"]["calls"] == 3 and stored["llm"]["cost_usd"] == 0.5
+
+
+def test_a_broken_page_is_reported_to_the_log_only(secured, monkeypatch, caplog):
+    monkeypatch.setattr(observability.log, "propagate", True)
+    body = {"message": "x is undefined, token=abcdef123456", "path": "/overview"}
+    assert secured.call("/api/client-errors", body=body)[0] == 401
+    assert secured.call("/api/client-errors", "vera", body={"message": ""})[0] == 400
+    assert secured.call("/api/client-errors", "vera", body=body, headers={"Origin": "https://evil.example"})[0] == 403
+    status, answer, _ = secured.call("/api/client-errors", "vera", body=body)
+    assert status == 202 and answer["ok"]
+    told = next(r.fields for r in caplog.records if r.getMessage() == "page error in a browser")
+    assert told["path"] == "/overview" and "abcdef123456" not in str(told)
+
+
+def test_another_address_may_write_only_when_listed(secured, monkeypatch):
+    there = {"Origin": "https://app.example"}
+    assert secured.call("/api/executions", "alice", body=ASK, headers=there)[0] == 403
+    monkeypatch.setenv("NORTHSTAR_ALLOWED_ORIGINS", "https://other.example, https://app.example/")
+    assert secured.call("/api/executions", "alice", body=ASK, headers=there)[0] == 202

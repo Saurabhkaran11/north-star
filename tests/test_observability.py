@@ -71,3 +71,17 @@ def test_spans_are_exported_with_the_correlation_id_and_errors():
     assert spans["agent.call"].attributes["northstar.error"] == "RuntimeError"
     assert "sk-ant" not in str(dict(spans["agent.call"].attributes))  # attributes are redacted too
     assert metrics.snapshot()["timings"]["span_seconds{span=request}"]["count"] == 1
+
+
+def test_metrics_are_exported_not_only_kept(monkeypatch):
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+    for name in ("_otel_ready", "_tracer", "_meter_obj"):
+        monkeypatch.setattr(observability, name, None)
+    reader = InMemoryMetricReader()
+    assert observability.configure_otel(metric_reader=reader) is True
+    observability.metrics.inc("requests_failed_total", agent="a")
+    observability.metrics.observe("http_seconds", 0.2, route="/api/data")
+    names = {m.name for r in reader.get_metrics_data().resource_metrics for s in r.scope_metrics for m in s.metrics}
+    observability.metrics.forget_instruments()
+    assert {"requests_failed_total", "http_seconds"} <= names

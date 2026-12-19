@@ -178,6 +178,11 @@ class Metrics:
                         "input_tokens": self.total("llm_input_tokens_total"), "output_tokens": self.total("llm_output_tokens_total"),
                         "cost_usd": round(self.total("llm_cost_usd_total"), 6)}}
 
+    def forget_instruments(self) -> None:
+        """The meter changed, so the instruments made from the old one are useless."""
+        with self._lock:
+            self._otel.clear()
+
     def reset(self) -> None:
         with self._lock:
             self.counters.clear()
@@ -189,18 +194,28 @@ metrics = Metrics()
 
 def record_llm(*, model: str, purpose: str, usage: dict[str, int], seconds: float, ok: bool, kind: str = "") -> float | None:
     """Count one model call. Returns its cost in dollars when the model's price is known."""
-    agent = reliability.current().agent or "unknown"
+    request = reliability.current()
+    agent, use = request.agent or "unknown", request.model_use
+
+    def spent(key: str, amount: float) -> None:
+        use[key] = round(use.get(key, 0) + amount, 6)
+
     metrics.inc("llm_calls_total", agent=agent, purpose=purpose)
+    spent("calls", 1)
     metrics.observe("llm_seconds", seconds, purpose=purpose)
     if not ok:
         metrics.inc("llm_failures_total", agent=agent, kind=kind or "unknown")
+        spent("failed", 1)
         return None
     metrics.inc("llm_input_tokens_total", usage.get("input_tokens", 0) + usage.get("cache_read_input_tokens", 0) + usage.get("cache_creation_input_tokens", 0), agent=agent)
     metrics.inc("llm_output_tokens_total", usage.get("output_tokens", 0), agent=agent)
+    spent("input_tokens", usage.get("input_tokens", 0) + usage.get("cache_read_input_tokens", 0) + usage.get("cache_creation_input_tokens", 0))
+    spent("output_tokens", usage.get("output_tokens", 0))
     cost = llm_cost_usd(model, usage)
     if cost is None:
         metrics.inc("llm_unpriced_calls_total", model=model)
     else:
+        spent("cost_usd", cost)
         metrics.inc("llm_cost_usd_total", cost, agent=agent)
     return cost
 
@@ -212,35 +227,40 @@ _tracer: Any = None
 _meter_obj: Any = None
 
 
-def configure_otel(span_exporter: Any = None) -> bool:
+def configure_otel(span_exporter: Any = None, metric_reader: Any = None) -> bool:
     """Set up OpenTelemetry once. Returns False when the SDK is not installed. Tests pass an
     in-memory exporter; production sets OTEL_EXPORTER_OTLP_ENDPOINT."""
     global _otel_ready, _tracer, _meter_obj
-    if _otel_ready and span_exporter is None:
+    if _otel_ready and span_exporter is None and metric_reader is None:
         return _tracer is not None
     _otel_ready = True
     try:
-        from opentelemetry import metrics as otel_metrics
-        from opentelemetry import trace  # noqa: F401  (imported to fail early when the API package is missing)
+        from opentelemetry.sdk.metrics import MeterProvider
+        from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
         from opentelemetry.sdk.resources import Resource
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter, SimpleSpanProcessor
     except ImportError:
         return False
-    provider = TracerProvider(resource=Resource.create({"service.name": os.environ.get("OTEL_SERVICE_NAME", "north-star")}))
+    resource = Resource.create({"service.name": os.environ.get("OTEL_SERVICE_NAME", "north-star")})
+    provider = TracerProvider(resource=resource)
     if span_exporter is not None:
         provider.add_span_processor(SimpleSpanProcessor(span_exporter))
     elif os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
         try:
+            from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
             from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
             provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+            metric_reader = metric_reader or PeriodicExportingMetricReader(OTLPMetricExporter())
         except ImportError:
-            event("OTLP endpoint is set but opentelemetry-exporter-otlp is not installed; traces are not exported", logging.WARNING)
+            event("OTLP endpoint is set but opentelemetry-exporter-otlp is not installed; traces and metrics are not exported", logging.WARNING)
     elif os.environ.get("NORTHSTAR_OTEL_CONSOLE") == "1":
         provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter(out=sys.stderr)))
     _tracer = provider.get_tracer("northstar")
-    _meter_obj = otel_metrics.get_meter("northstar")
+    if metric_reader is not None:
+        _meter_obj = MeterProvider(resource=resource, metric_readers=[metric_reader]).get_meter("northstar")
+        metrics.forget_instruments()
     return True
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import threading
 import urllib.error
 import urllib.request
@@ -13,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from northstar import config
+from northstar.repo import JsonRepository, SqlRepository
 
 ROOT = Path(__file__).resolve().parent.parent
 ANNA, BEN = "203.0.113.7", "198.51.100.9"  # documentation-only addresses
@@ -74,3 +76,79 @@ def test_a_plan_can_be_approved_on_the_hosted_demo(hosted):
     assert held["execution"]["state"] == "awaiting_approval" and held["job"] is None
     done = json.loads(hosted(f"/api/executions/{held['execution']['id']}/approve", ANNA, {}))
     assert done["execution"]["state"] == "succeeded" and done["job"]["answer"]
+
+
+def two_instances(monkeypatch, tmp_path, database: str = ""):
+    """What Vercel does: the same code started twice, each with its own temporary folder."""
+    monkeypatch.setenv("NORTHSTAR_FAKE_LLM", "1")
+    if database:
+        monkeypatch.setenv("NORTHSTAR_DATABASE_URL", database)
+    found = []
+    for n in (1, 2):
+        spec = importlib.util.spec_from_file_location(f"northstar_instance_{n}", ROOT / "api" / "index.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        own = module.build_services(SqlRepository(database) if database else JsonRepository(tmp_path / str(n)))
+        module.build_services = lambda own=own: own
+        server = ThreadingHTTPServer(("127.0.0.1", 0), module.handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        found.append(server)
+    return found
+
+
+def ask(server, path, body=None, **headers):
+    request = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}{path}", data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"X-Forwarded-For": ANNA, **({"Content-Type": "application/json"} if body is not None else {}), **headers})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+JOB = {"tool": "broker", "text": "I need a shop name and flyer text. Budget: 40 credits"}
+
+
+def test_with_a_database_every_instance_sees_the_same_records(monkeypatch, tmp_path):
+    url = os.environ.get("NORTHSTAR_TEST_DATABASE_URL") or f"sqlite:///{tmp_path / 'shared.db'}"
+    SqlRepository(url, create=url.startswith("sqlite")).engine.dispose()
+    one, two = two_instances(monkeypatch, tmp_path, url)
+    try:
+        status, made = ask(one, "/api/executions", JOB)
+        assert status == 202 and made["execution"]["state"] == "succeeded"
+        wanted = made["execution"]["id"]
+        status, seen = ask(two, f"/api/executions/{wanted}")
+        assert status == 200 and seen["job"]["spent"] == made["job"]["spent"]
+        data = ask(two, "/api/data")[1]
+        assert data["persistent"] is True and len(data["registry"]) == 3 and wanted in [j["execution_id"] for j in data["jobs"]]
+        assert ask(two, f"/api/executions/{wanted}", **{"X-Forwarded-For": BEN})[0] == 404
+        owners = {r["owner"] for r in SqlRepository(url).list_executions()}
+        assert not any(ANNA in o for o in owners)  # an address is never kept
+    finally:
+        for server in (one, two):
+            server.shutdown()
+            server.server_close()
+
+
+def test_without_one_the_page_is_told_that_records_do_not_last(monkeypatch, tmp_path):
+    one, two = two_instances(monkeypatch, tmp_path)
+    try:
+        made = ask(one, "/api/executions", JOB)[1]
+        assert ask(two, f"/api/executions/{made['execution']['id']}")[0] == 404
+        assert ask(two, "/api/data")[1]["persistent"] is False
+    finally:
+        for server in (one, two):
+            server.shutdown()
+            server.server_close()
+
+
+def test_the_separate_interface_may_write_when_listed(monkeypatch, tmp_path):
+    one, two = two_instances(monkeypatch, tmp_path)
+    try:
+        assert ask(one, "/api/executions", JOB, Origin="https://app.example")[0] == 403
+        monkeypatch.setenv("NORTHSTAR_ALLOWED_ORIGINS", "https://app.example")
+        assert ask(one, "/api/executions", JOB, Origin="https://app.example")[0] == 202
+    finally:
+        for server in (one, two):
+            server.shutdown()
+            server.server_close()

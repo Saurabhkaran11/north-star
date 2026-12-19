@@ -108,5 +108,7 @@ async def process(
             services.idempotency.finish(req.idempotency_key, reply if succeeded else None)
         return reply
     finally:
+        if req.model_use:  # kept in storage, so the web app can report it for agents in other processes
+            audit(services.repo, "model.usage", target=name, execution_id=req.execution_id, **req.model_use)
         metrics.observe("request_seconds", time.monotonic() - started, agent=name)
         reliability.unbind(token)

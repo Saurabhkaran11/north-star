@@ -10,6 +10,11 @@ fix their listings, and hire the best ones for a job. The idea is in
 | **Listing Doctor** | A draft marketplace listing | A clearer title, one-line job and test prompt |
 | **Broker** | A need and a budget | One merged result and a receipt naming every creator |
 
+## Presentation and demo
+
+[**presentation/**](presentation/README.md): a narrated 2-minute product video, a 15-slide deck and the
+script behind them, recorded from a local demo with sample agents.
+
 ## Setup
 
 ```bash

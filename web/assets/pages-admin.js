@@ -120,7 +120,7 @@ function auditLog(rerender) {
   const shown = () => events.filter(e => (ui.auditOnly !== "refused" || refused(e)) && (!ui.auditQ || `${e.actor} ${e.action} ${e.target} ${e.outcome}`.toLowerCase().includes(ui.auditQ.trim().toLowerCase())));
   const draw = () => out.replaceChildren(table({ label: "Audit log", pageSize: 15, sortBy: "When", empty: "No audit event matches.", rows: shown(), columns: [
     { label: "When", sort: e => e.at, cell: e => when(e.at) }, { label: "Actor", cell: e => el("span", "wrap", (e.actor || "").startsWith("agent1") ? shortAddr(e.actor) : e.actor || "unknown") },
-    { label: "Action", sort: e => e.action, cell: e => el("code", {}, e.action) }, { label: "Target", cell: e => el("span", "wrap", e.target || "") },
+    { label: "Action", sort: e => e.action, cell: e => el("code", "whole", e.action) }, { label: "Target", cell: e => el("span", "wrap", e.target || "") },
     { label: "Outcome", cell: e => (e.outcome === "ok" ? badge("ok", "pass") : badge(e.outcome || "unknown", /denied|unauth|reject|fail/.test(e.action + e.outcome) ? "fail" : "warn")) }] }));
   search.addEventListener("input", () => { ui.auditQ = search.value; draw(); }); draw();
   return [el("div", "toolbar", field("Search the audit log", search, { cls: "search" }), field("Show", el("select", { id: "audit-show", onchange: e => { ui.auditOnly = e.target.value; draw(); } }, [["", "Everything"], ["refused", "Refused or failed"]].map(([v, n]) => el("option", { value: v, selected: ui.auditOnly === v }, n)))),

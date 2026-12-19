@@ -109,7 +109,7 @@ thead th { font-weight: 500; font-size: var(--t-sm); color: var(--muted); white-
 td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; } td time { white-space: nowrap; }
 th button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; display: inline-flex; gap: .3rem; align-items: center; min-height: 1.5rem; } th button:hover, th[aria-sort] button { color: var(--text); }
 a.title { font-weight: 600; text-decoration: none; } td a.title { display: inline-flex; align-items: center; min-height: 1.5rem; white-space: nowrap; } a.title:hover { text-decoration: underline; text-underline-offset: 3px; }
-td .stack.tight { gap: 0; } td > .wrap, td > .stack > .wrap { display: block; min-width: 10rem; max-width: 40rem; }
+td .stack.tight { gap: 0; grid-template-columns: minmax(min-content, 1fr); } td > .wrap, td > .stack > .wrap { display: block; min-width: 10rem; max-width: 40rem; }
 .pager { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; justify-content: space-between; padding: var(--s3) var(--s5); border-top: 1px solid var(--line); font-size: var(--t-sm); color: var(--muted); } .pager.bare { padding-inline: 0; border: 0; }
 
 /* ---- score panels ---- */
@@ -200,6 +200,8 @@ details > summary { cursor: pointer; font-weight: 550; min-height: 1.5rem; } det
   .arrive { animation: rise .2s var(--ease); }
   @media (max-width: 52rem) { .side { transition: translate .2s var(--ease), visibility .2s; } }
 }
+/* Shown under a placeholder, the footer would jump down the page as soon as the content came. */
+.main:has(.skeleton) .foot { visibility: hidden; }
 /* At this width the bar has no room for the page's name, and the heading below says it. */
 @media (max-width: 23rem) { .topbar > nav { visibility: hidden; } }
 @media print { .side, .topbar, .toasts, .no-print, .foot { display: none !important; } .shell { display: block; } .content { padding: 0; max-width: none; } .card, .table-wrap { border-color: #999; } }

@@ -39,7 +39,9 @@ agents it may hire. Scores come from `data/scorecards.json`, which the Inspector
 ## Check it works
 
 ```bash
-.venv/bin/python -m pytest -q                              # everything offline (about 35 s; -m "not integration" for 7 s)
+.venv/bin/python -m pytest -q                              # everything offline (about 5 min; -m "not integration" for 7 s)
+.venv/bin/playwright install chromium                      # once, for the browser tests
+.venv/bin/python -m pytest -q -m browser                   # every page in a real browser (about 4 min)
 .venv/bin/python scripts/local_smoke.py                    # real agent messaging, offline model
 .venv/bin/python evals/inspector_judge/run_eval.py --self-test   # eval wiring, no API calls
 ```

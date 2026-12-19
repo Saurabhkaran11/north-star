@@ -7,6 +7,7 @@ annotated-types==0.8.0
 anthropic==2.22.0
 anyio==4.16.0
 attrs==26.1.0
+axe-playwright-python==0.1.10
 bcrypt==5.0.0
 bech32==1.2.0
 boolean-py==5.0
@@ -25,6 +26,7 @@ ecdsa==0.19.2
 filelock==4.6.2
 frozenlist==1.8.0
 googleapis-common-protos==1.75.0
+greenlet==3.5.6
 grpcio==1.86.1
 h11==0.16.0
 httpcore==1.0.9
@@ -53,6 +55,7 @@ pip-api==0.0.35
 pip-audit==2.10.1
 pip-requirements-parser==32.0.1
 platformdirs==4.16.0
+playwright==1.66.1
 pluggy==1.7.0
 propcache==0.5.4
 protobuf==5.29.6

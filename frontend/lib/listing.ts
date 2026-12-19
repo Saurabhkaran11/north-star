@@ -48,16 +48,26 @@ export function parseReview(reply: string): ListingReview | null {
     rewritten: ["Title", "One-line job", "Test prompt", "Keywords"].flatMap((k) => (fields[k] ? [[k, fields[k]] as [string, string]] : [])),
     confidence,
     tested: /Inspector (scored|tested)|Inspector's test/i.test((confidence?.why ?? "") + source),
-    claims: list("each claim").map((text) => {
-      const split = text.indexOf(": ");
-      return { claim: split < 0 ? text : text.slice(0, split).trim(), finding: split < 0 ? "" : text.slice(split + 2), ...judge(text) };
-    }),
+    claims: list("each claim").map(splitClaim),
     toProve: list("claims to fix"),
     changes: list("what i changed"),
     ranking: list("to rank higher"),
     checks: list("check before"),
   };
 }
+
+/** The server writes "claim: finding (evidence)". The claim is the seller's own wording and may hold
+    colons or words such as "failed", so only the finding is judged. */
+function splitClaim(text: string) {
+  const known = text.search(/: (verified by test|not supported by test|cannot be tested as written)( \(|$)/);
+  const split = known >= 0 ? known : text.lastIndexOf(": ");
+  const finding = split < 0 ? "" : text.slice(split + 2);
+  // The evidence in brackets explains the finding; it must not overturn it.
+  return { claim: split < 0 ? text : text.slice(0, split).trim(), finding, ...judge(split < 0 ? text : finding.split(" (")[0]) };
+}
+
+/** Lines of a draft that a rewrite never touches, so copying the new listing must not lose them. */
+export const factLines = (listing: string) => listing.split("\n").filter((l) => /^\s*(address|price|handle|avatar|creator)\s*:/i.test(l)).map((l) => l.trim());
 
 function judge(text: string): { tone: Tone; label: string } {
   if (/cannot be tested|not checked|too (vague|broad)/i.test(text)) return { tone: "neutral", label: "Cannot be tested" };

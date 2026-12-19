@@ -1,5 +1,5 @@
 /** What northstar/webapi.py and the agents accept. Keep in step with those files. */
-import type { Permission } from "@/types/api";
+import type { ExecutionState, Permission } from "@/types/api";
 
 export const ENDPOINTS: { method: "GET" | "POST"; path: string; needs: Permission | null; text: string }[] = [
   { method: "POST", path: "/api/executions", needs: "agent:ask", text: "Start work and get its id at once. An optional key makes a repeat return the first run." },
@@ -99,3 +99,59 @@ export const ERROR_RESPONSE = `HTTP 429
 Retry-After: 3
 
 { "ok": false, "reply": "Too many requests. Wait a little and try again.", "seconds": 0.0 }`;
+
+export const RUN_STATES: [ExecutionState, string][] = [
+  ["received", "Accepted. No agent has started on it yet."],
+  ["running", "An agent is working on it."],
+  ["awaiting_approval", "A Broker plan is ready and nothing has been hired. It lapses after 15 minutes."],
+  ["succeeded", "Finished. Read result, and job for a Broker run. A finished job can still be partly delivered."],
+  ["failed", "It ended with an error. Read error."],
+  ["rejected", "The plan was turned down."],
+  ["cancelled", "Someone stopped it, or its plan was not answered in time."],
+  ["interrupted", "The agent's process stopped before it finished."],
+];
+
+/** What northstar/repo.py checks for each entry in data/registry.json. */
+export const REGISTRY_FIELDS: [string, string][] = [
+  ["name", "Required, up to 80 characters, unique"],
+  ["address", "Required, up to 120 characters, unique"],
+  ["creator", "Required key, up to 80 characters"],
+  ["capability", "Required key, up to 500 characters. The Broker matches requests against it."],
+  ["price", "Whole credits, 0 to 1,000,000. 0 if left out."],
+  ["test_prompt", "Optional, up to 4,000 characters"],
+];
+
+export const CHAT_AGENT = `from uagents import Agent, Context, Protocol
+from uagents_core.contrib.protocols.chat import (
+    ChatAcknowledgement, ChatMessage, TextContent, chat_protocol_spec,
+)
+
+agent = Agent(name="popup-namer", seed="a long phrase only you know", mailbox=True)
+chat = Protocol(spec=chat_protocol_spec)
+
+@chat.on_message(ChatMessage)
+async def on_chat(ctx: Context, sender: str, message: ChatMessage):
+    await ctx.send(sender, ChatAcknowledgement(acknowledged_msg_id=message.msg_id))
+    if message.text().strip():
+        await ctx.send(sender, ChatMessage([TextContent("Frost & Found")]))
+
+@chat.on_message(ChatAcknowledgement)
+async def on_ack(ctx: Context, sender: str, message: ChatAcknowledgement):
+    pass
+
+agent.include(chat, publish_manifest=True)
+
+if __name__ == "__main__":
+    print(agent.address)
+    agent.run()`;
+
+export const REGISTRY_ENTRY = `[
+  {
+    "name": "Pop-up Namer",
+    "address": "agent1q…",
+    "creator": "Your name",
+    "capability": "Invents names for shops and products",
+    "price": 10,
+    "test_prompt": "Give me a name for a winter pop-up shop that sells candles."
+  }
+]`;

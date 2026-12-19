@@ -23,7 +23,7 @@ export function Panel({ title, description, action, flush, className, children }
 /** Headline figures in one strip, divided by rules instead of boxed one by one. */
 export function MetricStrip({ items }: { items: { label: string; value: React.ReactNode; hint?: string }[] }) {
   return (
-    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3 xl:grid-cols-6">
+    <dl className={`grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3 ${items.length === 4 ? "xl:grid-cols-4" : "xl:grid-cols-6"}`}>
       {items.map((item) => (
         <div key={item.label} className="flex flex-col gap-0.5 bg-card px-4 py-3">
           <dt className="text-[0.8125rem] text-muted-foreground">{item.label}</dt>

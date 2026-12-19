@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { finished } from "@/lib/finished";
 import type { PeriodKey } from "@/lib/period";
 import type { EvaluationInput, JobInput, ListingInput } from "@/lib/validations/forms";
 import type { ToolKey } from "@/types/api";
@@ -79,7 +80,10 @@ export const useTabSession = create<TabSession>()(
       clearCompare: () => set({ compare: [] }),
       setRun: (tool, run) => set((s) => ({ runs: { ...s.runs, [tool]: run } })),
       setDraft: (tool, draft) => set((s) => ({ drafts: { ...s.drafts, [tool]: { ...s.drafts[tool], ...draft } } })),
-      reset: () => set(blank),
+      reset: () => {
+        finished.clear();
+        set(blank);
+      },
     }),
     {
       name: "northstar-next-session",

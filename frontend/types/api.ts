@@ -94,6 +94,8 @@ export interface Snapshot {
   mode: "demo" | "live";
   /** False on a serverless host, which finishes work inside the request that started it. */
   background: boolean;
+  /** False where records are lost on a restart. Older servers do not say. */
+  persistent?: boolean;
   agents: Partial<Record<ToolKey, string>>;
   samples: { inspector?: InspectorSample[]; doctor?: string; broker?: { need: string; budget: number } };
   scorecards: Record<string, Scorecard>;
@@ -194,6 +196,33 @@ export interface AuditEvent {
   target: string;
   outcome: string;
   correlation_id: string;
+}
+
+export interface DeadLetter {
+  at: string;
+  execution_id: string;
+  correlation_id: string;
+  agent: string;
+  reason: string;
+  summary: string;
+}
+
+export interface AdminView {
+  dead_letters: DeadLetter[];
+  ledger: LedgerEntry[];
+  settings: {
+    storage: "files" | "database";
+    grader: string;
+    effort: string;
+    reply_timeout_s: number;
+    model_timeout_s: number;
+    model_attempts: number;
+    requests_per_minute: number;
+    max_budget: number;
+    broker_retries: number;
+    broker_approval: string;
+    approval_lapses_s: number;
+  };
 }
 
 export interface Health {

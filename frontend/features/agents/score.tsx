@@ -3,7 +3,7 @@ import { Status, VerdictStatus } from "@/components/shared/status";
 import { Facts } from "@/components/shared/panel";
 import { DataTable } from "@/components/tables/data-table";
 import { num, seconds, when } from "@/lib/format";
-import { outOf, PARTS, verdictOf } from "@/lib/scoring";
+import { outOf, PARTS, pointsLost, verdictOf } from "@/lib/scoring";
 import type { Scorecard } from "@/types/api";
 
 /** The score with its four parts drawn to scale. Charcoal was measured, hatched champagne was judged by a model. */
@@ -55,6 +55,19 @@ export function Evidence({ card }: { card: Scorecard }) {
       <p className="max-w-prose wrap-anywhere"><b>Why this score:</b> {card.reason || "No reason was recorded."}</p>
       {card.flags?.map((f) => <p key={f} className="rounded-md bg-warn-soft px-3 py-2 text-warn-text wrap-anywhere">Warning: {f}</p>)}
       <Breakdown card={card} />
+      {pointsLost(card).length ? (
+        <div className="grid gap-2">
+          <p className="font-medium">What cost it points</p>
+          <ul className="grid gap-2">
+            {pointsLost(card).map((l) => (
+              <li key={l.key} className="grid gap-0.5">
+                <span className="font-medium">{l.label}, {num(l.lost, l.lost % 1 ? 1 : 0)} lost</span>
+                <span className="text-[0.8125rem] text-muted-foreground">{l.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <Facts items={[
         ["Listing claims", card.claim || "Nothing stated"],
         ["Test message", card.test_prompt || "Written by the Inspector from the claim"],

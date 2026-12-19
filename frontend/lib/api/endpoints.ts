@@ -1,5 +1,5 @@
 import type {
-  AuditEvent, ExecutionAction, ExecutionSummary, ExecutionView, Health, Metrics, Scorecard, Snapshot, StartRequest,
+  AdminView, AuditEvent, ExecutionAction, ExecutionSummary, ExecutionView, Health, Metrics, Scorecard, Snapshot, StartRequest,
 } from "@/types/api";
 import { ApiError, request } from "./client";
 
@@ -22,6 +22,7 @@ export const api = {
     (await request<{ history: Record<string, Scorecard[]> }>("/api/history", { signal })).history,
   metrics: (signal?: AbortSignal) => request<Metrics>("/api/metrics", { signal }),
   audit: async (signal?: AbortSignal) => (await request<{ events: AuditEvent[] }>("/api/audit", { signal })).events,
+  admin: (signal?: AbortSignal) => request<AdminView>("/api/admin", { signal }),
 
   /** Start work. If the answer is lost on the way, asking again with the same key cannot start it twice. */
   start: async (work: StartRequest) => {

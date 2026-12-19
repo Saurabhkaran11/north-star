@@ -3,7 +3,8 @@ export const num = (n: number | null | undefined, digits = 0) =>
 export const plural = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
 export const credits = (n: number) => plural(n, "credit");
 export const percent = (part: number, whole: number) => (whole ? `${num((100 * part) / whole)}%` : "n/a");
-export const seconds = (s: number | null | undefined) => (s == null ? "n/a" : s < 0.05 ? "under 0.1s" : `${num(s, 1)}s`);
+export const seconds = (s: number | null | undefined) =>
+  s == null ? "n/a" : s < 0.1 ? "under 0.1s" : s < 90 ? `${num(s, 1)}s` : s < 5400 ? `${Math.floor(Math.round(s) / 60)} min ${Math.round(s) % 60}s` : `${num(s / 3600, 1)} hours`;
 export const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 export function median(xs: number[]) {
   if (!xs.length) return null;

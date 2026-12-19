@@ -61,5 +61,8 @@ export const isBroker = (agent: string) => agent === "northstar-broker";
 export const agentHref = (address: string) => `/agents/${encodeURIComponent(address)}`;
 export const jobHref = (id: string) => `/broker/jobs/${encodeURIComponent(id)}`;
 export const testHref = (address: string) => `/inspector?address=${encodeURIComponent(address)}`;
-export const matches = (a: AgentRecord, query: string) =>
-  [a.name, a.creator, a.capability, a.card?.claim, a.address].some((v) => v?.toLowerCase().includes(query.trim().toLowerCase()));
+/** Every word of the query, in any order and in any of these fields. */
+export const matches = (a: AgentRecord, query: string) => {
+  const text = [a.name, a.creator, a.capability, a.card?.claim, a.address].join(" ").toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.includes(word));
+};

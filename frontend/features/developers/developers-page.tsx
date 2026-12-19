@@ -6,13 +6,14 @@ import { CodeBlock } from "@/components/shared/code-block";
 import { CopyButton } from "@/components/shared/copy-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { Panel } from "@/components/shared/panel";
-import { Status } from "@/components/shared/status";
+import { StateStatus, Status } from "@/components/shared/status";
 import { DataTable } from "@/components/tables/data-table";
 import { Button } from "@/components/ui/button";
 import { useSnapshot } from "@/hooks/use-north-star";
 import { toolName } from "@/lib/agents";
 import type { ToolKey } from "@/types/api";
-import { ENDPOINTS, ERROR_RESPONSE, ERRORS, examples, MESSAGES, RESPONSE } from "./reference";
+import Link from "next/link";
+import { CHAT_AGENT, ENDPOINTS, ERROR_RESPONSE, ERRORS, examples, MESSAGES, REGISTRY_ENTRY, REGISTRY_FIELDS, RESPONSE, RUN_STATES } from "./reference";
 
 const AGENT: Record<ToolKey, string> = { inspector: "northstar-inspector", doctor: "northstar-listing-doctor", broker: "northstar-broker" };
 const LANGUAGES = [{ key: "curl", label: "curl" }, { key: "python", label: "Python" }, { key: "javascript", label: "JavaScript" }] as const;
@@ -48,6 +49,13 @@ export function DevelopersPage() {
       <Panel flush title="Errors" description="Every error has the same shape, and its reply is safe to show to a person.">
         <DataTable label="Errors" rows={ERRORS} rowKey={(e) => e.status} columns={[{ header: "Status", cell: (e) => <b className="tabular-nums">{e.status}</b> }, { header: "When", cell: (e) => <span className="block min-w-48">{e.when}</span> }, { header: "What to do", cell: (e) => <span className="block min-w-48">{e.fix}</span> }]} />
       </Panel>
+      <Panel flush title="Run states" description="The value of state in a reply, and the name this workspace shows for it.">
+        <DataTable label="Run states" rows={RUN_STATES} rowKey={([state]) => state} columns={[
+          { header: "State", cell: ([state]) => <code className={code}>{state}</code> },
+          { header: "Shown as", cell: ([state]) => <StateStatus state={state} /> },
+          { header: "Meaning", cell: ([, meaning]) => <span className="block min-w-56">{meaning}</span> },
+        ]} />
+      </Panel>
       <Panel flush title="Message formats" description="The agents take plain text. These are the forms each one understands, over HTTP or chat.">
         <DataTable label="Message formats" rows={MESSAGES} rowKey={(m) => m.agent + m.purpose} columns={[
           { header: "Agent", cell: (m) => <span className="whitespace-nowrap">{m.agent}</span> }, { header: "Purpose", cell: (m) => m.purpose },
@@ -59,6 +67,23 @@ export function DevelopersPage() {
         <DataTable label="Agent addresses" rows={addresses} rowKey={([key]) => key} empty="This server did not report any agent address." columns={[
           { header: "Agent", cell: ([key]) => <b>{toolName(AGENT[key])}</b> }, { header: "Address", cell: ([, address]) => <code className={cn(code, "wrap-anywhere")}>{address}</code> }, { header: "Copy", cell: ([key, address]) => <CopyButton text={address} name={`${toolName(AGENT[key])} address`} /> },
         ]} />
+      </Panel>
+      <Panel title="Add an agent the Broker can hire" description="Any agent that speaks the Agent Chat Protocol can be listed. These steps are for your own server.">
+        {data.mode === "live" ? null : <p className="mb-4 text-sm text-warn-text">This is a demo workspace with a fixed set of sample agents. These steps are for your own server.</p>}
+        <ol className="mb-4 grid max-w-prose list-decimal gap-2 pl-5">
+          <li><b>Make it answer chat messages.</b> Any agent that speaks the Agent Chat Protocol works. The example answers every message; replace its reply with your own work. The repo&apos;s agents/template_agent.py does the same job through northstar.chat.</li>
+          <li><b>List it.</b> Copy <code className={code}>data/registry.example.json</code> to <code className={code}>data/registry.json</code> and add an entry. There is no form or API for this. The Broker reads the file for each job, so no restart is needed. An entry that is not valid, or repeats a name or address, is skipped and logged.</li>
+          <li><b>Test it.</b> Run the Inspector on its address with the claim from your listing. The Broker can hire an untested agent, but it has no score to prefer it by. <Link href="/inspector" className="font-medium text-measured-text hover:underline">Test an agent</Link></li>
+        </ol>
+        <h3 className="mb-2 font-medium">Entry fields</h3>
+        <DataTable label="Entry fields" rows={REGISTRY_FIELDS} rowKey={([field]) => field} columns={[
+          { header: "Field", cell: ([field]) => <code className={code}>{field}</code> },
+          { header: "Rule", cell: ([, rule]) => <span className="block min-w-56">{rule}</span> },
+        ]} />
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <CodeBlock label="A minimal chat agent (Python)" code={CHAT_AGENT} />
+          <CodeBlock label="data/registry.json" code={REGISTRY_ENTRY} />
+        </div>
       </Panel>
     </>
   );

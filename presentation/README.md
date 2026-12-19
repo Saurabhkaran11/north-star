@@ -40,7 +40,8 @@ flowchart LR
 ```
 
 The public site is smaller: one Vercel function ([api/index.py](../api/index.py)) runs the same
-core logic with three scripted agents, temporary storage, no sign-in, and no approvals or cancel.
+core logic with three scripted agents. Its landing page is open and its workspace asks for an access key.
+Records are temporary unless a database is configured, and a running job cannot be cancelled.
 
 A hired job, from request to receipt:
 
@@ -67,8 +68,9 @@ otherwise. More detail: [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
 |---|---|---|
 | Inspector, Listing Doctor, Broker logic | Works | Covered by automated tests; the live model was not exercised for this material |
 | Workspace: compare, approvals, receipts, ledger, analytics | Works | Shown in the video on a local demo |
-| Public site on Vercel | Demo only | Scripted agents, temporary data, no sign-in, no approvals or cancel |
-| PostgreSQL, roles, access keys | Partial | Built and documented; not switched on anywhere public |
+| Public site on Vercel | Demo only | Three scripted agents; the workspace needs an access key; a job cannot be cancelled |
+| Access keys and roles | Works | The public workspace asks for a key |
+| PostgreSQL storage | Partial | Built and tested; its use on the public site was not verified |
 | Agentverse and ASI:One reach | Partial | The agents support the chat protocol; not verified for this material |
 | Self-service registration and discovery | Not built | The registry is a file or a table |
 | Payments | Not built | Credits are internal units |

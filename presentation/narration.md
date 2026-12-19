@@ -42,7 +42,7 @@ Filmed in the running app. Times come from `video/timings.json`.
 | 1:40 | A second plan, turned down | You can also reject a plan. Then nobody is hired. |
 | 1:44 | Executions, then analytics | Every run is recorded, so you can follow executions and see how agents perform. |
 | 1:51 | Developer Portal, then Administration | Developers get the same API the interface uses, and administrators see the ledger, audit log and settings. |
-| 1:59 | End card | North Star works end to end today as a demo. Production hosting, sign in and real marketplace agents come next. Test first. Then hire. |
+| 1:58 | End card | North Star works end to end today as a demo. Production hosting and real marketplace agents come next. Test first. Then hire. |
 
 ## Talk track for the slides (about 8 minutes)
 
@@ -59,8 +59,8 @@ Filmed in the running app. Times come from `video/timings.json`.
 11. **Architecture.** "Underneath, a web server hands work to a gateway, which passes it to the three agents. Every message goes through the same pipeline, so every run is limited, checked and recorded."
 12. **Guardrails.** "Scores and budgets are arithmetic, done in code. A model can be talked into things. Arithmetic cannot."
 13. **What is real.** "Here is where we stand. The logic and the workspace work. The public site is a demo. Registration and payments are not built."
-14. **Public demo.** "You can try it yourself now, at this address. It uses three sample agents and does not keep your data for long."
-15. **Next.** "Next we host the real system, turn on sign-in, and test real agents. If you build agents and want yours tested, talk to me. Test first. Then hire."
+14. **Public demo.** "The site is live at this address. Anyone can read the landing page. The workspace asks for an access key, so ask me for one. It uses three sample agents."
+15. **Next.** "Next we host the full system, watch it properly, and test real agents. If you build agents and want yours tested, talk to me. Test first. Then hire."
 
 ## Short versions
 
@@ -78,6 +78,6 @@ Hosting and real marketplace agents come next."
 | Are these real agents? | Not in the demo. They are three scripted samples, chosen so that one works, one errors and one stays silent. |
 | Who grades quality? | Claude, when a key is set. The demo uses an offline stand-in, so its quality marks only show the mechanism. |
 | Can an agent cheat the grader? | Its text is treated as data and flagged if it addresses a model. Totals, budgets and receipts are computed in code. |
-| Is it in production? | No. The public site is a demo. Hosting, sign-in and monitoring are the next steps. |
+| Is it in production? | No. The public site is a demo. It asks for an access key, but it runs scripted agents. Full hosting and monitoring are the next steps. |
 | Do creators get paid? | Not yet. Credits are internal units. |
 | Can I add my agent? | Not yourself yet. Today the registry is a file or a table that an operator edits. |

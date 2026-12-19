@@ -406,7 +406,7 @@ def main() -> None:
 
         # 13. close
         def close_card():
-            page.set_content(card_html("Test first.<br>Then hire.", "Working today as a demo.<br>Next: hosting, sign-in and real marketplace agents.", "github.com/Saurabhkaran11/north-star"))
+            page.set_content(card_html("Test first.<br>Then hire.", "Working today as a demo.<br>Next: production hosting and real marketplace agents.", "github.com/Saurabhkaran11/north-star"))
             page.wait_for_timeout(500)
 
         film.scene("close", lambda: None, close_card)

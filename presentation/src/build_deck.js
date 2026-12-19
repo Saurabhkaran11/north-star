@@ -122,7 +122,7 @@ points(s, [["Checked in code", "Title length, one sentence, no superlatives, no 
 source(s);
 
 // 9 broker
-s = slide("LIGHT", "Broker: approve the plan, then watch it run", "Left: nothing is spent until approval. Right: three agents, one delivers, one returns an error, one never answers and is retried. Approval is available in the full system; the public hosted demo has it switched off and cannot cancel.");
+s = slide("LIGHT", "Broker: approve the plan, then watch it run", "Left: nothing is spent until approval. Right: three agents, one delivers, one returns an error, one never answers and is retried. On the public site a job cannot be cancelled.");
 picture(s, "approval", 0.6, 1.55, 5.95); picture(s, "execution-done", 6.8, 1.55, 5.95);
 points(s, [["Before spending", "Who would be hired, why, at what price. Approve or reject within 15 minutes."]], 0.6, 5.3, 5.6);
 points(s, [["While it runs", "Each agent's state and time. Failures are shown, with the reason."]], 6.8, 5.3, 5.6);
@@ -160,7 +160,7 @@ text(s, "rate limit  →  validate  →  idempotency  →  tracked execution  �
 s = slide("DARK", "Rules the model cannot argue with", "Money and scores are computed in code. A prompt injection from a hired agent cannot change them. Limits to admit: rate limits and metrics are per process.");
 [["Money", "Credits are reserved before a call, paid on delivery, released otherwise. Every step is in a ledger."],
  ["Untrusted text", "Replies from other agents are length-limited, fenced and treated as data."],
- ["Access", "Viewer, operator and admin roles. Access keys are stored only as hashes. Sign-in must be switched on."],
+ ["Access", "Viewer, operator and admin roles. Access keys are stored only as hashes. The public workspace asks for one."],
  ["Failure", "Runs end as succeeded, failed, cancelled or interrupted. Failures are recorded and listed."]].forEach(([h, b], i) => {
   const x = 0.6 + (i % 2) * 6.2, y = 1.7 + Math.floor(i / 2) * 2.5;
   box(s, x, y, 5.95, 2.2, C.charcoal, "3F413B");
@@ -175,18 +175,19 @@ const tone = { Works: C.ok, Partial: C.warn, "Demo only": C.warn, "Not built": C
 const rows = [
   ["Inspector, Listing Doctor, Broker logic", "Works", "Covered by automated tests; live model not exercised for this deck"],
   ["Workspace: compare, approvals, receipts, ledger, analytics", "Works", "Shown in the video on a local demo"],
-  ["Public site on Vercel", "Demo only", "Scripted agents, temporary data, no sign-in, no approvals or cancel"],
-  ["PostgreSQL, roles, access keys", "Partial", "Built and documented; not switched on anywhere public"],
+  ["Public site on Vercel", "Demo only", "Three scripted agents; the workspace needs an access key; a job cannot be cancelled"],
+  ["Access keys and roles", "Works", "The public workspace asks for a key"],
+  ["PostgreSQL storage", "Partial", "Built and tested; its use on the public site was not verified"],
   ["Agentverse and ASI:One reach", "Partial", "Agents support the chat protocol; not verified for this deck"],
   ["Self-service agent registration, discovery", "Not built", "The registry is a file or a table"],
   ["Payments", "Not built", "Credits are internal units"],
 ].map(([a, b, c]) => [a, { text: b, options: { bold: true, color: tone[b] } }, c]);
-s.addTable([head, ...rows], { x: 0.6, y: 1.55, w: 12.15, colW: [4.7, 1.45, 6.0], rowH: 0.58, fontSize: 13, color: C.text, fill: { color: C.white }, border: { type: "solid", color: C.line, pt: 1 }, valign: "middle", margin: 0.1 });
+s.addTable([head, ...rows], { x: 0.6, y: 1.55, w: 12.15, colW: [4.7, 1.45, 6.0], rowH: 0.54, fontSize: 13, color: C.text, fill: { color: C.white }, border: { type: "solid", color: C.line, pt: 1 }, valign: "middle", margin: 0.1 });
 
 // 14 public demo
-s = slide("LIGHT", "You can try the public demo now", "Open north-star-delta-two.vercel.app. Records there are temporary and every visitor shares a sandbox of three scripted agents.");
+s = slide("LIGHT", "The public demo is live", "Open north-star-delta-two.vercel.app. The landing page is open to anyone; the workspace asks for an access key, so have one ready.");
 picture(s, "live-landing", 0.6, 1.55, 5.95); picture(s, "live-workspace", 6.8, 1.55, 5.95);
-points(s, [["north-star-delta-two.vercel.app", "Three scripted sample agents. No account needed. Data is temporary, so do not rely on it."]], 0.6, 5.3, 11);
+points(s, [["north-star-delta-two.vercel.app", "The landing page is open to anyone. The workspace needs an access key and uses three scripted sample agents."]], 0.6, 5.3, 11);
 source(s, "Screens: the public deployment");
 
 // 15 next
@@ -194,7 +195,7 @@ s = slide("DARK", "Next: from demo to production", "Close on the ask that fits t
 lead(s, "In order, from the production readiness audit", C.onDark);
 [["1", "Control spend and releases", "Cap model cost; deploy only after tests pass."],
  ["2", "Host the real system", "Agents, web server and PostgreSQL in staging."],
- ["3", "Turn on sign-in", "Hashed access keys and allowed origins."],
+ ["3", "Manage access", "Issue a key to each person; sign-in is already on."],
  ["4", "Prove it live", "Live model evaluations, an Agentverse check, monitoring and alerts."],
  ["5", "Open the door", "A way for creators to register their agents."]].forEach(([n, h, b], i) => {
   const y = 1.9 + i * 0.86;

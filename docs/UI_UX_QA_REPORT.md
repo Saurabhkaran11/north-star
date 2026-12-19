@@ -114,6 +114,15 @@ Lab runs on one laptop against the local server, with Lighthouse's standard phon
 
 - **The workspace scores 60 for SEO on purpose.** It asks search engines not to list it. The only failed
   audit is that one, and the SEO target was for the landing page.
+The public site, measured after most of this work was merged (commit `c76572a`):
+
+| Page | Device | Performance | Accessibility | Best practices | SEO | LCP | CLS |
+|---|---|---|---|---|---|---|---|
+| Landing | Phone, 3 runs | 100 | 100 | 100 | 100 | 1.0 to 1.1 s | 0 |
+| Landing | Desktop | 100 | 100 | 100 | 100 | 0.3 s | 0 |
+| Overview | Phone | 100 | 100 | 100 | 60 | 1.6 s | 0 |
+| Overview | Desktop | 100 | 100 | 100 | 60 | 0.5 s | 0.018 |
+
 - **One earlier landing run on the phone setting scored 70.** It had a 2.8 s task that Lighthouse could
   not attribute to the page. The ten other phone runs that day scored 99 or 100, so it looks like
   interference on the laptop, but the cause was not proven.
@@ -123,9 +132,11 @@ Lab runs on one laptop against the local server, with Lighthouse's standard phon
 
 ## Remaining limitations
 
-- **Not checked on the deployed preview.** It built successfully, but it needs a Vercel sign-in, so the
-  tests ran only locally.
-- **Continuous integration has not run these tests yet.** It starts on a pull request or on `main`.
+- **The public site was checked lightly.** The landing page and 11 workspace pages opened at 1440 and
+  390 px with no console errors and no overflow. The workflows were tested only on local servers, so as
+  not to fill the public demo with test data.
+- Continuous integration passed on Linux at commit `c76572a`. The fixes made after it (table text and
+  the footer) have been tested only on macOS so far.
 - Only Chromium was used. Safari, Firefox and real phones are untested.
 - No live language model was used, so waiting times and answer quality will differ from the demo.
 - The landing page shows a recorded run, and says so. It also leaves out pricing, contact and sign-up

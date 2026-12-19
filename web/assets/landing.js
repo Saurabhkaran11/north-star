@@ -31,7 +31,7 @@ function drawMarket(note) {
 }
 store.data = { registry: SAMPLE_REGISTRY, scorecards: SAMPLE_SCORECARDS, names: {}, jobs: [] };
 drawMarket("Sample agents with recorded results, graded by an offline stand-in.");
-fetch("/api/data", { cache: "no-store" }).then(r => (r.ok ? r.json() : null)).then(d => {
+fetch("/api/data", { cache: "no-store" }).then(r => (r.ok ? r.json() : r.text().then(() => null))).then(d => {
   // A demo server that has just started has tested nothing yet: the recording says more, and says it is one.
   if (!d?.registry?.length || (d.mode === "demo" && !Object.keys(d.scorecards).length)) return;
   store.data = { ...d, jobs: [] };

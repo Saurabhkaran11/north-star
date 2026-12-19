@@ -116,7 +116,7 @@ const emit = () => store.listeners.forEach(fn => fn());
 export async function refresh() {
   try {
     const res = await fetch("/api/data", { cache: "no-store", headers: authHeaders() });
-    if (res.status === 401 || res.status === 403) { store.error = new ApiError(res.status, res.status === 401 ? "Sign in with an access key." : "Your key cannot view this."); store.data = null; emit(); return; }
+    if (res.status === 401 || res.status === 403) { await res.text(); store.error = new ApiError(res.status, res.status === 401 ? "Sign in with an access key." : "Your key cannot view this."); store.data = null; emit(); return; }
     if (!res.ok) throw new ApiError(res.status, `The server answered ${res.status}.`);
     const text = await res.text();
     const changed = text !== store.raw || store.error;

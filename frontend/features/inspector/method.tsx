@@ -7,7 +7,7 @@ export function Method() {
   return (
     <>
       <Panel title="How the 100 points are split" description="Three parts are measured by code. Quality is judged by a language model, and counts only when the reply does the task.">
-        <div aria-hidden className="mb-5 flex h-8 gap-0.5">{PARTS.map((p) => <span key={p.key} style={{ flex: p.weight }} className={cn("grid place-items-center rounded-xs font-semibold text-white", p.source === "judged" ? "bg-[#7A45E0]" : "bg-[#2460F5]")}>{p.weight}</span>)}</div>
+        <div aria-hidden className="mb-5 flex h-8 gap-0.5">{PARTS.map((p) => <span key={p.key} style={{ flex: p.weight }} className={cn("grid place-items-center rounded-xs font-semibold", p.source === "judged" ? "border border-judged bg-judged-soft text-judged-text" : "bg-measured text-card")}>{p.weight}</span>)}</div>
         <dl className="grid gap-5 sm:grid-cols-2">
           {PARTS.map((p) => <div key={p.key} className="grid content-start gap-1"><dt className="flex flex-wrap items-center gap-2 font-semibold">{p.label}, {p.weight} points <Status tone={p.source}>{p.source === "judged" ? "Judged by AI" : "Measured"}</Status></dt><dd className="max-w-prose text-muted-foreground">{p.help}{p.key === "quality" ? " Does the task asked (16). Delivers what the listing claims (12). Has real content, not filler (6). No error message (6)." : ""}</dd></div>)}
         </dl>

@@ -53,7 +53,7 @@ Filmed in the running app. Times come from `video/timings.json`.
 5. **Marketplace.** "You search and filter, then put two agents side by side. One scored a hundred, the other sixty. Now you can ask why."
 6. **Profile.** "This is the idea I would like you to remember. What the creator says, what our code measured, and what a language model thinks are never mixed together."
 7. **Inspector.** "The Flyer Writer answered quickly, both times, in the same format. But the answer was an error message. So it keeps its marks for speed and loses all forty for quality. You can see every point."
-8. **Listing Doctor.** "Here is an over-sold listing beside a suggestion, with each claim checked against the test record. To be open with you, this screen uses a crude offline stand-in for the writing. With a model key, Claude does it."
+8. **Listing Doctor.** "Here is an over-sold listing beside a suggestion, with each claim checked against the test record. To be open with you, this screen uses a crude offline stand-in for the writing. On the public site, Claude does it."
 9. **Broker.** "Now we hire. First a plan: who, why and how much. Nothing is spent until I approve. Then I can watch it: one delivered, one returned an error, one never answered."
 10. **Receipt.** "So I paid ten credits of sixty. The other fifty came back. Every creator is named, and the ledger shows each step. These are internal credits, not money."
 11. **Architecture.** "Underneath, a web server hands work to a gateway, which passes it to the three agents. Every message goes through the same pipeline, so every run is limited, checked and recorded."
@@ -76,7 +76,7 @@ Hosting and real marketplace agents come next."
 | Question | Answer |
 |---|---|
 | Are these real agents? | Not in the demo. They are three scripted samples, chosen so that one works, one errors and one stays silent. |
-| Who grades quality? | Claude, when a key is set. The demo uses an offline stand-in, so its quality marks only show the mechanism. |
+| Who grades quality? | Claude on the public site. The video uses an offline stand-in, so its quality marks only show the mechanism. |
 | Can an agent cheat the grader? | Its text is treated as data and flagged if it addresses a model. Totals, budgets and receipts are computed in code. |
 | Is it in production? | No. The public site is a demo. It asks for an access key, but it runs scripted agents. Full hosting and monitoring are the next steps. |
 | Do creators get paid? | Not yet. Credits are internal units. |

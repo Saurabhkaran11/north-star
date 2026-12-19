@@ -41,7 +41,7 @@ export function OverviewPage() {
     <>
       <PageHeader title="Overview" description="What is running, what has been tested, and what it cost." actions={<PeriodSelect />} />
       <nav aria-label="Quick actions" className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3">
-        {QUICK.map((q) => <Link key={q.href} href={q.href} className="grid gap-0.5 bg-card px-4 py-3 -outline-offset-2! hover:bg-muted"><span className="font-semibold text-measured-text">{q.title}</span><span className="text-[0.8125rem] text-muted-foreground">{q.text}</span></Link>)}
+        {QUICK.map((q) => <Link key={q.href} href={q.href} className="grid gap-0.5 bg-card px-4 py-3 -outline-offset-2! hover:bg-muted"><span className="font-semibold text-link">{q.title}</span><span className="text-[0.8125rem] text-muted-foreground">{q.text}</span></Link>)}
       </nav>
       <QueryView query={executions} rows={5}>
         {(all) => {

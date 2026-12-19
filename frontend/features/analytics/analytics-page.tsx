@@ -75,7 +75,7 @@ function Report({ tool, runs: allRuns, cards: allCards }: { tool: string; runs: 
       ]} />
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel title="Success and failure by day"><OutcomeChart label="Executions by day" days={outcomesByDay(runs)} /></Panel>
-        <Panel flush title="By tool" action={<Link href="/broker?tab=executions" className="rounded-sm text-[0.8125rem] font-medium text-measured-text hover:underline">See each execution</Link>}>
+        <Panel flush title="By tool" action={<Link href="/broker?tab=executions" className="rounded-sm text-[0.8125rem] font-medium text-link hover:underline">See each execution</Link>}>
           <DataTable label="Executions by tool" rows={TOOLS.filter((t) => runs.some((x) => x.agent === t))} rowKey={(t) => t} empty="No executions in this period." columns={[
             { header: "Tool", cell: (t) => <span className="font-medium">{toolName(t)}</span> },
             { header: "Executions", numeric: true, cell: (t) => runs.filter((x) => x.agent === t).length },

@@ -20,7 +20,7 @@ export function Receipt({ job, link }: { job: Job; link?: boolean }) {
       <p className="flex justify-between gap-4 font-semibold"><span>Credits for work delivered</span><span className="tabular-nums">{num(job.spent)} of {num(job.budget)}</span></p>
       {job.dropped?.map((d) => <p key={d} className="text-[0.8125rem] text-muted-foreground">Not used: {d}</p>)}
       {job.unmet ? <p className="text-[0.8125rem] text-muted-foreground">Not covered by any agent: {job.unmet}</p> : null}
-      {link && job.execution_id ? <Link href={jobHref(job.execution_id)} className="w-fit rounded-sm font-medium text-measured-text hover:underline">Open this job</Link> : null}
+      {link && job.execution_id ? <Link href={jobHref(job.execution_id)} className="w-fit rounded-sm font-medium text-link hover:underline">Open this job</Link> : null}
     </article>
   );
 }

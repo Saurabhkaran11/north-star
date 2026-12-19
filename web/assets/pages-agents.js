@@ -1,7 +1,7 @@
 // Overview, Marketplace, Agents, an agent's profile, and comparison.
 import {
   el, store, need, agents, band, BANDS, RANGES, inRange, mean, num, secs, plural, when, ago, day, shortAddr, LIVE,
-  badge, statusBadge, stateBadge, stateName, agentName, scoreLine, evidence, agentCard, table, emptyState, errorState, skeleton, card, linkButton, icon,
+  badge, statusBadge, stateBadge, stateName, agentName, scoreLine, evidence, agentCard, table, emptyState, errorState, skeleton, card, linkButton, icon, happened,
   segmented, chips, field, metrics, pager, source, copyButton, download, WEIGHTS, PART_LABELS, toast, modal,
 } from "./core.js";
 import { lineChart, stackChart, runChart, sparkline, buckets } from "./charts.js";
@@ -250,7 +250,7 @@ export function profile({ parts, rerender }) {
   }
   body.append(el("section", "stack", el("h2", {}, "Jobs that hired it"), hires.length ? table({ label: "Jobs that hired this agent", pageSize: 5, rows: hires, columns: [
     { label: "Job", cell: h => (h.job.execution_id ? el("a", { class: "link wrap", href: "#/broker/job/" + h.job.execution_id }, h.job.need) : el("span", "wrap", h.job.need)) },
-    { label: "Outcome", cell: h => (h.delivered ? badge("Delivered", "pass") : badge("Not delivered", "fail")) }, { label: "What happened", cell: h => el("span", "wrap", h.status) },
+    { label: "Outcome", cell: h => (h.delivered ? badge("Delivered", "pass") : badge("Not delivered", "fail")) }, { label: "What happened", cell: h => el("span", "wrap", happened(h.status)) },
     { label: "Paid", num: true, cell: h => (h.delivered ? plural(h.price, "credit") : "Nothing") }, { label: "When", cell: h => when(h.job.created_at) }] }) : el("p", "muted", "The Broker has not hired this agent.")));
   return { title: a.name, lede: a.creator ? `Made by ${a.creator}` : "", crumbs, actions: [linkButton("Test it again", "#/inspector?address=" + a.address, "primary")], body };
 }

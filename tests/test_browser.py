@@ -104,6 +104,13 @@ def overflow(page) -> int:
     return page.evaluate("() => document.documentElement.scrollWidth - innerWidth")
 
 
+def spilled(page) -> list[str]:
+    """Table text that runs out of its own cell, over its neighbour."""
+    return page.evaluate("""() => [...document.querySelectorAll('main td, main th')].filter(c => {
+      const text = document.createRange(); text.selectNodeContents(c); const t = text.getBoundingClientRect(), box = c.getBoundingClientRect();
+      return t.width && (t.right > box.right + 1 || t.left < box.left - 1); }).map(c => c.textContent.slice(0, 60))""")
+
+
 def picture(page, name):
     if folder := os.environ.get("NORTHSTAR_SCREENSHOTS"):
         Path(folder).mkdir(parents=True, exist_ok=True)
@@ -116,6 +123,7 @@ def picture(page, name):
 @pytest.mark.parametrize("name", ROUTES)
 def test_every_page_is_accessible_and_fits_every_width(page, site, name):
     visit(page, site, site["routes"][name])
+    assert spilled(page) == []
     broken = page.evaluate("() => [...document.images].filter(i => i.complete && !i.naturalWidth).map(i => i.src)")
     assert broken == []
     for theme in ("light", "dark"):
@@ -129,6 +137,9 @@ def test_every_page_is_accessible_and_fits_every_width(page, site, name):
         page.set_viewport_size({"width": width, "height": 844})
         assert overflow(page) <= 0, width
         if width == 390:
+            page.reload()  # as it opens on a phone, not as a shrunken desktop
+            ready(page)
+            assert overflow(page) <= 0 and spilled(page) == []
             assert problems(page) == [], "phone"
             picture(page, f"{name}-mobile")
 

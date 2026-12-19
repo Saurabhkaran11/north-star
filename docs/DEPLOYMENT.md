@@ -74,7 +74,7 @@ the migration.
 
 Set `NORTHSTAR_API_KEYS=alice:operator:<hash>,…` or `NORTHSTAR_AUTH=required` to use
 database users. Roles: `viewer` reads, `operator` runs tools, `admin` also sees every
-user's data, `/api/metrics` and `/api/audit`. To revoke a key, remove its entry (or the
+user's data, `/api/metrics`, `/api/audit` and `/api/admin`. To revoke a key, remove its entry (or the
 database row) and restart the web app. With neither setting the web app is open and must
 stay on a private machine.
 

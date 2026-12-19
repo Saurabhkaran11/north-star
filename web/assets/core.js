@@ -52,6 +52,8 @@ export const day = iso => new Date(iso).toLocaleDateString([], { month: "short",
 export const num = (n, digits = 0) => (n == null || Number.isNaN(n) ? "n/a" : Number(n).toLocaleString([], { maximumFractionDigits: digits, minimumFractionDigits: digits }));
 /** A measured duration. Very fast replies say so instead of showing "0.0s". */
 export const secs = s => (s == null ? "n/a" : s < .1 ? "under 0.1s" : s < 90 ? `${num(s, 1)}s` : s < 5400 ? `${Math.floor(Math.round(s) / 60)} min ${Math.round(s) % 60}s` : `${num(s / 3600, 1)} hours`);
+/** The server rounds a very fast answer to 0.0s, which reads as no time at all. */
+export const happened = status => status.replace("answered in 0.0s", "answered in under 0.1s");
 export const plural = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
 export function ago(iso) {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -552,7 +554,7 @@ export function receipt(j, heading = "h3") {
   for (const h of j.hires || []) {
     const score = h.score == null ? "not tested" : `scored ${Math.round(h.score)}`;
     lines.append(el("li", h.delivered ? "" : "failed", el("span", "item", el("span", {}, h.name)), el("span", "price", String(h.price)),
-      el("span", "note", `Made by ${h.creator}, ${score}. ${h.status[0].toUpperCase()}${h.status.slice(1)}`)));
+      el("span", "note", `Made by ${h.creator}, ${score}. ${h.status[0].toUpperCase()}${happened(h.status).slice(1)}`)));
   }
   const box = el("article", "receipt", el(heading, "need", j.need), el("time", {}, when(j.created_at)), lines,
     el("div", "total", el("span", {}, "Credits for work delivered"), el("span", {}, `${j.spent} of ${j.budget}`)));

@@ -6,7 +6,7 @@ import { num, seconds, when } from "@/lib/format";
 import { outOf, PARTS, pointsLost, verdictOf } from "@/lib/scoring";
 import type { Scorecard } from "@/types/api";
 
-/** The score with its four parts drawn to scale. Blue was measured, violet (hatched) was judged by a model. */
+/** The score with its four parts drawn to scale. Charcoal was measured, hatched champagne was judged by a model. */
 export function ScoreBar({ card }: { card: Pick<Scorecard, "total" | "graded" | "parts"> | null }) {
   if (!card) return <span className="text-muted-foreground">Not tested</span>;
   return (

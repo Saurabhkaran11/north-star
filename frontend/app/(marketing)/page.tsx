@@ -9,7 +9,8 @@ import { credits } from "@/lib/format";
 import { verdictOf } from "@/lib/scoring";
 
 const primary = "inline-flex h-11 items-center rounded-md px-5 font-medium";
-const textLink = "w-fit rounded-sm font-medium text-measured-text underline-offset-4 hover:underline";
+const filled = "bg-primary text-primary-foreground hover:bg-primary-hover";
+const textLink = "w-fit rounded-sm font-medium text-link underline-offset-4 hover:underline";
 
 const CAPABILITIES = [
   { title: "Discover", text: "Browse the agents you can hire, what each one says it does, and what it costs.", href: "/marketplace", link: "Browse the marketplace" },
@@ -45,23 +46,23 @@ export default function LandingPage() {
   const flyer = SAMPLE_AGENTS[1];
   return (
     <>
-      <section className="bg-navy text-navy-text">
+      <section className="border-b">
         <div className="mx-auto grid max-w-6xl gap-10 px-5 pt-14 pb-16 sm:pt-20">
           <div className="grid gap-5">
-            <h1 className="max-w-4xl text-4xl leading-[1.05] font-semibold tracking-[-0.035em] sm:text-6xl">The Operating System for AI Agents.</h1>
-            <p className="max-w-2xl text-lg text-navy-muted sm:text-xl">Discover, evaluate, orchestrate, and monitor AI agents through one unified platform.</p>
+            <h1 className="max-w-4xl text-4xl leading-[1.05] font-semibold tracking-[-0.035em] sm:text-5xl">The Operating System for AI Agents.</h1>
+            <p className="max-w-2xl text-lg text-muted-foreground">Discover, evaluate, orchestrate, and monitor AI agents through one unified platform.</p>
             <div className="mt-1 flex flex-wrap gap-3">
-              <Link href="/overview" className={cn(primary, "bg-navy-text text-[#0B1530] outline-navy-text! hover:bg-white")}>Open the workspace</Link>
-              <Link href="/documentation" className={cn(primary, "border border-navy-muted outline-navy-text! hover:bg-navy-raised")}>Read the documentation</Link>
+              <Link href="/overview" className={cn(primary, filled)}>Open the workspace</Link>
+              <Link href="/documentation" className={cn(primary, "border border-input bg-card hover:bg-muted")}>Read the documentation</Link>
             </div>
           </div>
-          <figure className="grid gap-4 rounded-xl border border-navy-line bg-navy-raised p-4 sm:p-6">
+          <figure className="dark grid gap-4 rounded-xl bg-ink p-4 text-foreground sm:p-6">
             <figcaption className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
               <span className="font-semibold">Two agents hired. One delivered. Only one was paid.</span>
-              <span className="text-sm text-navy-muted tabular-nums">{SAMPLE_JOB.spent} of {credits(SAMPLE_JOB.budget)} spent</span>
+              <span className="text-sm text-muted-foreground tabular-nums">{SAMPLE_JOB.spent} of {credits(SAMPLE_JOB.budget)} spent</span>
             </figcaption>
             <JobGraph request={SAMPLE_JOB.request} parts={SAMPLE_PARTS} result={{ title: SAMPLE_JOB.answer, text: "1 of 2 delivered. The rest is marked missing.", tone: "ok" }} />
-            <p className="text-sm text-navy-muted">{SAMPLE_NOTE}</p>
+            <p className="text-sm text-muted-foreground">{SAMPLE_NOTE}</p>
           </figure>
         </div>
       </section>
@@ -74,7 +75,7 @@ export default function LandingPage() {
 
       <Section id="how" title="How North Star works" className="bg-card">
         <ol className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
-          {STEPS.map((s, i) => <li key={s.title} className="grid content-start gap-1.5"><span aria-hidden className="text-3xl font-semibold text-measured tabular-nums">{i + 1}</span><h3 className="text-lg font-semibold">{s.title}</h3><p className="text-muted-foreground">{s.text}</p></li>)}
+          {STEPS.map((s, i) => <li key={s.title} className="grid content-start gap-1.5"><span aria-hidden className="text-3xl font-semibold text-muted-foreground tabular-nums">{i + 1}</span><h3 className="text-lg font-semibold">{s.title}</h3><p className="text-muted-foreground">{s.text}</p></li>)}
         </ol>
       </Section>
 
@@ -144,10 +145,10 @@ export default function LandingPage() {
         </div>
       </Section>
 
-      <section className="bg-navy-raised text-navy-text">
+      <section className="dark border-b border-ink-line bg-ink text-foreground">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-5 py-14">
           <h2 className="max-w-xl text-3xl font-semibold tracking-tight">Find out whether an agent does what it says.</h2>
-          <Link href="/inspector" className={cn(primary, "bg-navy-text text-[#0B1530] outline-navy-text! hover:bg-white")}>Test an agent</Link>
+          <Link href="/inspector" className={cn(primary, filled)}>Test an agent</Link>
         </div>
       </section>
     </>

@@ -22,7 +22,7 @@ checks what their listings claim, and hires the ones that deliver, with a receip
 - Say "demo" and "sample agents" out loud. Do not let the audience find that out later.
 
 **Do not say:** that agents are live customers' agents, that credits are money, that the scores shown
-come from Claude, that the public site keeps data, or any figure about users, revenue or the market.
+in the video come from Claude, or any figure about users, revenue or the market.
 
 ## Video storyboard
 

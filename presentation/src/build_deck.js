@@ -116,9 +116,9 @@ points(s, [["Claim not delivered", "The score is held at 69, under the pass mark
 source(s);
 
 // 8 doctor
-s = slide("LIGHT", "Listing Doctor: check the words against the record", "Say plainly that the rewrite on screen comes from the offline stand-in and is crude: it even keeps the superlatives. The checking rules and the version history are real; the writing needs a model key.");
+s = slide("LIGHT", "Listing Doctor: check the words against the record", "Say plainly that the rewrite on screen comes from the offline stand-in and is crude: it even keeps the superlatives. The checking rules and the version history are real; the writing needs a model key. The public site has one, so there Claude writes it.");
 picture(s, "listing-doctor", 0.6, 1.5, 8.9);
-points(s, [["Checked in code", "Title length, one sentence, no superlatives, no invented numbers. Remaining problems are shown."], ["Verified means tested", "A claim is verified only if a graded Inspector test exists."], ["Offline limit", "The rewrite shown is a stand-in. A model key gives Claude's."]], 9.95, 1.7, 2.8, 1.7);
+points(s, [["Checked in code", "Title length, one sentence, no superlatives, no invented numbers. Remaining problems are shown."], ["Verified means tested", "A claim is verified only if a graded Inspector test exists."], ["Offline limit", "The screen shows a stand-in. The public site uses Claude."]], 9.95, 1.7, 2.8, 1.7);
 source(s);
 
 // 9 broker
@@ -175,7 +175,7 @@ const tone = { Works: C.ok, Partial: C.warn, "Demo only": C.warn, "Not built": C
 const rows = [
   ["Inspector, Listing Doctor, Broker logic", "Works", "Covered by automated tests; live model not exercised for this deck"],
   ["Workspace: compare, approvals, receipts, ledger, analytics", "Works", "Shown in the video on a local demo"],
-  ["Public site on Vercel", "Demo only", "Three scripted agents; the workspace needs an access key; a job cannot be cancelled"],
+  ["Public site on Vercel", "Demo only", "Three scripted agents, graded by Claude; access key; saved history; no cancel"],
   ["Access keys and roles", "Works", "The public workspace asks for a key"],
   ["PostgreSQL storage", "Partial", "Built and tested; its use on the public site was not verified"],
   ["Agentverse and ASI:One reach", "Partial", "Agents support the chat protocol; not verified for this deck"],
@@ -187,7 +187,7 @@ s.addTable([head, ...rows], { x: 0.6, y: 1.55, w: 12.15, colW: [4.7, 1.45, 6.0],
 // 14 public demo
 s = slide("LIGHT", "The public demo is live", "Open north-star-delta-two.vercel.app. The landing page is open to anyone; the workspace asks for an access key, so have one ready.");
 picture(s, "live-landing", 0.6, 1.55, 5.95); picture(s, "live-workspace", 6.8, 1.55, 5.95);
-points(s, [["north-star-delta-two.vercel.app", "The landing page is open to anyone. The workspace needs an access key and uses three scripted sample agents."]], 0.6, 5.3, 11);
+points(s, [["north-star-delta-two.vercel.app", "The landing page is open to anyone. The workspace needs an access key. Sample agents, graded by Claude."]], 0.6, 5.3, 11);
 source(s, "Screens: the public deployment");
 
 // 15 next

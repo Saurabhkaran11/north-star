@@ -2,7 +2,7 @@
 
 Written on 18 December 2026 against `main` at `393e887`. It describes the interface in `web/`, what depends on it, and how `frontend/` replaces its functions without changing the backend.
 
-Nothing in `web/`, `northstar/`, `scripts/`, `api/` or CI was changed. Both interfaces run against the same server.
+Nothing in `web/`, `northstar/`, `scripts/` or `api/` was changed. Both interfaces run against the same server.
 
 ## 1. Existing frontend architecture
 
@@ -102,7 +102,7 @@ Suggested order from here: review this branch, run both interfaces side by side,
 | The hosted demo (`api/index.py`) accepts writes only from its own address | Using this app with it would be read-only. It is not deployed anywhere yet. |
 | `NORTHSTAR_API_URL` is fixed at build time | Documented. Build once per environment. |
 | `types/api.ts` is written by hand | A change to the server's replies can go unnoticed. The end-to-end tests cover the main paths. |
-| CI does not build or test `frontend/` | Add a job before merging. |
+| A change on either side breaks the other | The `frontend` job in CI builds the app and runs its tests against the real server on every pull request. |
 
 ## What the backend does not support
 
@@ -118,6 +118,6 @@ These were in the brief. The interface says so rather than inventing data.
 
 ## What remains
 
-- Deployment of `frontend/`, and a CI job for it.
+- Deployment of `frontend/`.
 - Live updates without polling, which needs a streaming endpoint.
 - Testing in Safari and Firefox, and with a screen reader.

@@ -1,0 +1,67 @@
+[
+ {
+  "scene": "open",
+  "start": 0.0,
+  "seconds": 11.5
+ },
+ {
+  "scene": "overview",
+  "start": 11.1,
+  "seconds": 11.6
+ },
+ {
+  "scene": "marketplace",
+  "start": 22.3,
+  "seconds": 8.8
+ },
+ {
+  "scene": "profile",
+  "start": 30.7,
+  "seconds": 8.3
+ },
+ {
+  "scene": "inspector",
+  "start": 38.6,
+  "seconds": 13.2
+ },
+ {
+  "scene": "doctor",
+  "start": 51.4,
+  "seconds": 13.8
+ },
+ {
+  "scene": "plan",
+  "start": 64.8,
+  "seconds": 8.8
+ },
+ {
+  "scene": "run",
+  "start": 73.2,
+  "seconds": 16.1
+ },
+ {
+  "scene": "receipt",
+  "start": 88.9,
+  "seconds": 12.2
+ },
+ {
+  "scene": "reject",
+  "start": 100.7,
+  "seconds": 4.6
+ },
+ {
+  "scene": "insights",
+  "start": 104.9,
+  "seconds": 6.7
+ },
+ {
+  "scene": "developers",
+  "start": 111.2,
+  "seconds": 8.1
+ },
+ {
+  "scene": "close",
+  "start": 119.0,
+  "seconds": 13.2
+ }
+]

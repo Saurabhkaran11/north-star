@@ -71,3 +71,49 @@ approving or rolling back listings, and live streaming. Pages that touch these s
 3. Marketplace, agents and Inspector; Listing Doctor and Broker; monitoring and analytics; developer
    portal and administration: remove remaining hardcoded colours and review each page by eye.
 4. Widths 1920 to 375 px, both themes, axe, and pictures of every page.
+
+---
+
+# Implementation report
+
+## Design tokens
+The values live in `web/assets/base.css` and `frontend/app/globals.css`; `tests/test_design.py` keeps
+them equal, checks WCAG AA contrast in both themes, and fails if a blue or violet colour returns.
+
+| Role | Light | Dark |
+|---|---|---|
+| Page / surface / secondary | `#F7F6F2` / `#FFFFFF` / `#F0EFEA` | `#20221F` / `#2B2D29` / `#353732` |
+| Text / secondary text | `#242522` / `#66665F` | `#F2F0EA` / `#B5B2A7` |
+| Border / control edge | `#E5E3DC` / `#8C897E` | `#3F413B` / `#8F8D83` |
+| Primary action (charcoal text) | `#B89A63` | `#C6AA76` |
+| Link / focus | `#6F5628` / `#8A6D38` | `#DCC596` |
+| Measured / judged (hatched) | `#4B4D47` / `#9C7F48` | `#C9C6BA` / `#C6AA76` |
+| Success / warning / error | `#25845B` / `#B77925` / `#B94A48` | `#45A67B` / `#D29A4A` / `#C9605C` |
+
+## Pages restyled
+Every page of both frontends: landing, pricing and documentation (Next.js), overview, marketplace,
+agents, comparison, Inspector, Listing Doctor, Broker and job pages, executions, analytics, developer
+portal and administration. No API, agent or storage code changed.
+
+## Before and after
+| Before | After |
+|---|---|
+| ![before](screenshots/transformation/landing-desktop.webp) | ![after](screenshots/approved/landing-desktop.webp) |
+| ![before](screenshots/transformation/overview-desktop.webp) | ![after](screenshots/approved/overview-desktop.webp) |
+| ![before](screenshots/transformation/broker-job-desktop.webp) | ![after](screenshots/approved/broker-job-desktop.webp) |
+
+All live-app pages, desktop and phone, light and dark: `docs/screenshots/approved/`. Next.js samples:
+`docs/screenshots/approved/nextjs/`.
+
+## Results (macOS, Chromium)
+- 221 server and design tests, 84 browser tests, 12 Next.js end-to-end tests: all passed
+- Next.js lint, type check and production build: passed
+- axe (WCAG 2.2 A and AA): no violations in the tested pages, light and dark
+- Widths 1920 to 375 px: no page scrolls sideways (live app also 320 px)
+- Lighthouse, local live-app landing page: 100 in all four categories, phone and desktop; workspace
+  99 to 100 performance, SEO 60 because it asks search engines not to list it
+
+## Remaining limitations
+- No mockup was provided, so the result is checked against the written rules only
+- Not tested with a screen reader, Safari, Firefox or real phones
+- Two frontends still exist; choosing one is open

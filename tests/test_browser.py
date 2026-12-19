@@ -29,7 +29,7 @@ Axe = pytest.importorskip("axe_playwright_python.sync_playwright").Axe
 expect = sync_api.expect
 pytestmark = [pytest.mark.browser, pytest.mark.integration]
 
-WIDTHS = (1440, 1280, 1024, 768, 390, 375, 320)
+WIDTHS = (1920, 1440, 1280, 1024, 768, 430, 390, 375, 320)
 RULES = {"runOnly": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]}
 PAINTED = "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
 ROUTES = {
@@ -130,8 +130,7 @@ def test_every_page_is_accessible_and_fits_every_width(page, site, name):
         page.evaluate("t => { document.documentElement.dataset.theme = t }", theme)
         page.evaluate(PAINTED)
         assert problems(page) == [], theme
-        if theme == "light" or name in ("overview", "broker-job"):
-            picture(page, f"{name}-desktop" + ("-dark" if theme == "dark" else ""))
+        picture(page, f"{name}-desktop" + ("-dark" if theme == "dark" else ""))
     page.evaluate("() => { document.documentElement.dataset.theme = 'light' }")
     for width in WIDTHS:
         page.set_viewport_size({"width": width, "height": 844})
@@ -142,6 +141,10 @@ def test_every_page_is_accessible_and_fits_every_width(page, site, name):
             assert overflow(page) <= 0 and spilled(page) == []
             assert problems(page) == [], "phone"
             picture(page, f"{name}-mobile")
+            page.evaluate("() => { document.documentElement.dataset.theme = 'dark' }")
+            assert problems(page) == [], "phone, dark"
+            picture(page, f"{name}-mobile-dark")
+            page.evaluate("() => { document.documentElement.dataset.theme = 'light' }")
 
 
 WATCH = """() => {
@@ -210,8 +213,7 @@ def test_landing_is_accessible_and_fits_every_width(page, site, theme):
         assert overflow(page) <= 0, width
         if width in (1440, 390):
             assert problems(page) == [], width
-            if theme == "light":
-                picture(page, "landing-desktop" if width == 1440 else "landing-mobile")
+            picture(page, ("landing-desktop" if width == 1440 else "landing-mobile") + ("-dark" if theme == "dark" else ""))
 
 
 def test_landing_sections_navigation_and_actions(page, site):

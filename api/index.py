@@ -9,6 +9,10 @@ through Agentverse and ASI:One.
 Grading uses the offline stand-in unless ANTHROPIC_API_KEY is set on the deployment.
 Scorecards and receipts live in the instance's temporary storage and are lost when it is
 recycled.
+
+Sign-in: set NORTHSTAR_API_KEYS (see scripts/create_api_key.py) and every request needs a
+key. With neither that nor NORTHSTAR_AUTH=required, anyone may use the demo, unless a model
+key is set: then a key is required, so a stranger can never spend it.
 """
 
 from __future__ import annotations
@@ -69,6 +73,16 @@ REGISTRY = [
 _services = None
 _llm = None
 
+KEY_TABLE = security.parse_key_table(os.environ.get("NORTHSTAR_API_KEYS", ""))
+
+
+def uses_claude() -> bool:
+    return bool(os.environ.get("ANTHROPIC_API_KEY")) and os.environ.get("NORTHSTAR_FAKE_LLM") != "1"
+
+
+def auth_required() -> bool:
+    return bool(KEY_TABLE) or os.environ.get("NORTHSTAR_AUTH") == "required" or uses_claude()
+
 
 def services():
     global _services
@@ -83,7 +97,7 @@ def services():
 def llm():
     global _llm
     if _llm is None:
-        if os.environ.get("ANTHROPIC_API_KEY") and os.environ.get("NORTHSTAR_FAKE_LLM") != "1":
+        if uses_claude():
             from northstar.llm import ClaudeLLM, ResilientLLM
 
             _llm = ResilientLLM(ClaudeLLM())
@@ -140,7 +154,9 @@ class handler(webapi.ApiHandler):  # noqa: N801 (name fixed by the Vercel Python
         return services().limiter
 
     def identify(self):
-        return security.Principal(visitor_id(self.headers, self.client_address[0]), "operator")
+        if not auth_required():
+            return security.Principal(visitor_id(self.headers, self.client_address[0]), "operator")
+        return security.authenticate(security.bearer(self.headers.get("Authorization")), KEY_TABLE)
 
     def origin_allowed(self, origin):
         # Same origin only. Plain http is accepted for a loopback host, so this can be tried locally.
@@ -149,7 +165,7 @@ class handler(webapi.ApiHandler):  # noqa: N801 (name fixed by the Vercel Python
 
     def snapshot(self, principal):
         data = webapi.base_snapshot(self.repo(), principal, STATE)
-        return {**data, "jobs": [{**job, "owner": ""} for job in data["jobs"]], "user": {"id": "visitor", "role": principal.role, "auth": False}}
+        return {**data, "jobs": [{**job, "owner": ""} for job in data["jobs"]], "user": {"id": principal.user_id if auth_required() else "visitor", "role": principal.role, "auth": auth_required()}}
 
     def dispatch(self, record, action, text):
         """Do the work now, inside this request."""

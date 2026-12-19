@@ -11,6 +11,8 @@ Executions are the unit of work:
   POST /api/executions/<id>/approve   hire the agents in a plan that is waiting
   POST /api/executions/<id>/reject    turn the plan down
   POST /api/executions/<id>/cancel    stop it
+
+The full list of routes, with the shape of every request and answer, is northstar/contract.py.
 """
 
 from __future__ import annotations
@@ -18,10 +20,12 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import logging
+import os
 import re
 import time
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
@@ -45,6 +49,9 @@ EXECUTION_PATH = re.compile(r"/api/executions/([\w-]{1,40})(?:/(approve|reject|c
 
 # dispatch(record, action, text) -> None when handed over, or a sentence saying why not
 Dispatch = Callable[[dict, str, str], str | None]
+
+
+API_ROUTES = {"/api/data", "/api/metrics", "/api/executions", "/api/history", "/api/execution", "/api/audit", "/api/admin", "/api/ask", "/api/client-errors"}
 
 
 class KeyReused(ValueError):
@@ -141,6 +148,31 @@ def admin_view(repo: Repository, overrides: dict | None = None) -> dict:
     }
 
 
+def stored_metrics(repo: Repository, hours: int = 24) -> dict:
+    """What happened lately according to storage. The counters above it belong to this process
+    alone; the agents usually run in others, and this is how their failures become visible."""
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    agents: dict[str, dict] = {}
+    for r in repo.list_executions(limit=2000):
+        if r["created_at"] < since:
+            continue
+        a = agents.setdefault(r["agent"], {"executions": 0, "failed": 0, "active": 0})
+        a["executions"] += 1
+        a["failed"] += r["state"] in ("failed", "interrupted", "dead_lettered")
+        a["active"] += r["state"] in (*ACTIVE, "awaiting_approval")
+    for a in agents.values():
+        a["failure_rate"] = round(a["failed"] / a["executions"], 4)
+    recent = [e for e in repo.audit_events(5000) if e["at"] >= since]
+    spent = [e.get("data") or {} for e in recent if e["action"] == "model.usage"]
+    return {
+        "hours": hours,
+        "agents": agents,
+        "llm": {k: round(sum(u.get(k, 0) for u in spent), 6) for k in ("calls", "failed", "input_tokens", "output_tokens", "cost_usd")},
+        "rate_limited": sum(e["outcome"] == "rate_limited" for e in recent),
+        "dead_letters": sum(d["at"] >= since for d in repo.dead_letters(1000)),
+    }
+
+
 def public(record: dict) -> dict:
     return {k: v for k, v in record.items() if k not in ("sender", "idempotency_key")}
 
@@ -173,6 +205,15 @@ def asset(path: str) -> tuple[str, bytes] | None:
         if file.is_file() and file.relative_to(ASSETS).as_posix() == name and file.suffix in ASSET_TYPES:
             return ASSET_TYPES[file.suffix], file.read_bytes()
     return None
+
+
+def local_origins(port: int) -> set[str]:
+    return {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+
+
+def listed_origins() -> set[str]:
+    """Other addresses that may write here, such as the Next.js app in front of this server."""
+    return {o.strip().rstrip("/") for o in os.environ.get("NORTHSTAR_ALLOWED_ORIGINS", "").split(",") if o.strip()}
 
 
 def base_snapshot(repo: Repository, principal: security.Principal, state: dict) -> dict:
@@ -290,8 +331,41 @@ class ApiHandler(BaseHTTPRequestHandler):
         self._refuse(400, "Send a tool name and some text.")
         return None
 
-    # --- routes ---
+    # --- every request ---
+    def _served(self, respond: Callable[[], None]) -> None:
+        """Answer, whatever happens, and leave one log line for it. The line names the route but
+        never the content; its id is also in the answer, so a report can be matched to it."""
+        self.request_id, self.status, started = reliability.new_id("r_"), 0, time.monotonic()
+        failure = ""
+        try:
+            respond()
+        except ConnectionError:
+            failure = "the browser went away"
+        except Exception as e:
+            failure = type(e).__name__
+            observability.log.exception("request failed", extra={"fields": {"request_id": self.request_id}})
+            if not self.status:
+                down = failure == "OperationalError"  # how SQLAlchemy reports a database it cannot reach
+                self._refuse(503 if down else 500, f"{'Storage is not reachable right now.' if down else 'Something went wrong on the server.'} Try again in a moment. (Reference {self.request_id})")
+        path, seconds = self.route(), time.monotonic() - started
+        if not path.startswith("/api/"):
+            return
+        one = EXECUTION_PATH.fullmatch(path)
+        name = path if path in API_ROUTES else ("/api/executions/{id}" + (f"/{one.group(2)}" if one.group(2) else "")) if one else "unknown"
+        observability.metrics.observe("http_seconds", seconds, route=name, method=self.command)
+        observability.metrics.inc("http_responses_total", route=name, status=f"{self.status // 100}xx")
+        quiet = self.command == "GET" and self.status < 400 and not failure  # pages ask every few seconds
+        observability.event("http request", level=logging.DEBUG if quiet else logging.ERROR if self.status >= 500 else logging.INFO,
+                            request_id=self.request_id, method=self.command, route=name, status=self.status, ms=round(seconds * 1000), **({"failure": failure} if failure else {}))
+
     def do_GET(self):  # noqa: N802 (name fixed by http.server)
+        self._served(self._get)
+
+    def do_POST(self):  # noqa: N802
+        self._served(self._post)
+
+    # --- routes ---
+    def _get(self) -> None:
         path, repo = self.route(), self.repo()
         one = EXECUTION_PATH.fullmatch(path)
         if path in PAGES:
@@ -307,7 +381,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                 self._json(200, self.snapshot(principal))
         elif path == "/api/metrics":
             if self._principal("metrics:read"):
-                self._json(200, observability.metrics.snapshot())
+                self._json(200, {**observability.metrics.snapshot(), "stored": stored_metrics(repo)})
         elif path == "/api/executions":
             if principal := self._principal("data:read"):
                 rows = repo.list_executions(owner=None if principal.can("data:read_all") else principal.user_id, limit=100)
@@ -334,22 +408,24 @@ class ApiHandler(BaseHTTPRequestHandler):
         """Link checkers and uptime monitors ask for headers only."""
         self.do_GET()
 
-    def do_POST(self):  # noqa: N802
+    def _post(self) -> None:
         path = self.route()
         one = EXECUTION_PATH.fullmatch(path)
-        if path not in ("/api/ask", "/api/executions") and not (one and one.group(2)):
+        if path not in ("/api/ask", "/api/executions", "/api/client-errors") and not (one and one.group(2)):
             return self._not_found()
         # Only this page may ask: another website open in the same browser must not be able
         # to make the agents send messages.
         origin = self.headers.get("Origin")
         if (origin and not self.origin_allowed(origin)) or self.headers.get("Content-Type") != "application/json":
             return self._refuse(403, "Request refused.")
-        principal = self._principal("job:cancel" if one and one.group(2) == "cancel" else "agent:ask")
+        principal = self._principal("data:read" if path == "/api/client-errors" else "job:cancel" if one and one.group(2) == "cancel" else "agent:ask")
         if principal is None:
             return
         body = self._body()
         if body is None:
             return
+        if path == "/api/client-errors":
+            return self._client_error(body, principal)
         if one:
             return self._act(one.group(1), one.group(2), principal)
         if not self._within_limit(principal):
@@ -372,6 +448,17 @@ class ApiHandler(BaseHTTPRequestHandler):
         finally:
             reliability.unbind(token)
 
+    def _client_error(self, body: dict, principal: security.Principal) -> None:
+        """A page broke in someone's browser. It goes to the log, redacted, and nowhere else."""
+        if not self.limiter().allow(f"client-errors:{principal.user_id}"):
+            return self._refuse(429, "Too many reports. Wait a little.", {"Retry-After": "60"})
+        told = {k: security.redact(str(body.get(k) or ""))[:limit] for k, limit in (("message", 500), ("path", 200), ("digest", 80))}
+        if not told["message"]:
+            return self._refuse(400, "Say what went wrong.")
+        observability.metrics.inc("client_errors_total")
+        observability.event("page error in a browser", level=logging.ERROR, request_id=self.request_id, error=told["message"], path=told["path"], digest=told["digest"])
+        self._json(202, {"ok": True, "reference": self.request_id})
+
     def _start(self, tool: str, text: str, key: str, principal: security.Principal) -> None:
         repo = self.repo()
         if key and not (isinstance(key, str) and re.fullmatch(r"[\w-]{8,64}", key)):
@@ -382,11 +469,15 @@ class ApiHandler(BaseHTTPRequestHandler):
         except KeyReused:
             return self._refuse(409, "That key was already used for a different request.")
         if new:
-            audit(repo, "web.execution.start", actor=principal.user_id, target=tool, execution_id=record["id"])
-            problem = self.dispatch(record, "run", text)
-            if problem:
-                observability.metrics.inc("requests_failed_total", agent="web")
-                fail(repo, record["id"], problem)
+            token = reliability.bind(reliability.RequestContext(correlation_id=record["correlation_id"], execution_id=record["id"], agent="web", owner=principal.user_id))
+            try:
+                audit(repo, "web.execution.start", target=tool, execution_id=record["id"])
+                problem = self.dispatch(record, "run", text)
+                if problem:
+                    observability.metrics.inc("requests_failed_total", agent="web")
+                    fail(repo, record["id"], problem)
+            finally:
+                reliability.unbind(token)
         self._json(202 if new else 200, execution_view(repo, repo.get_execution(record["id"]), hide_owner=self.hide_owner))
 
     def _act(self, execution_id: str, action: str, principal: security.Principal) -> None:
@@ -431,7 +522,9 @@ class ApiHandler(BaseHTTPRequestHandler):
         self._send(status, "application/json", json.dumps(payload).encode())
 
     def _send(self, status: int, content_type: str, body: bytes, headers: dict[str, str] | None = None) -> None:
+        self.status = status
         self.send_response(status)
+        self.send_header("X-Request-ID", self.request_id)
         for name, value in {
             "Content-Type": content_type, "Content-Length": str(len(body)), "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",

@@ -41,6 +41,7 @@ class RequestContext:
     owner: str = ""  # whose data this is: a web user, or the sender
     idempotency_key: str = ""
     resumed: bool = False  # continuing an execution that was waiting for approval
+    model_use: dict = field(default_factory=dict)  # calls, tokens and dollars spent on this request
     outcome: str = "succeeded"  # the state a normal return leads to; a handler may set "awaiting_approval"
 
 

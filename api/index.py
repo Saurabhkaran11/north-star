@@ -7,8 +7,10 @@ real Inspector, Listing Doctor and Broker run as uAgents (see agents/) and are r
 through Agentverse and ASI:One.
 
 Grading uses the offline stand-in unless ANTHROPIC_API_KEY is set on the deployment.
-Scorecards and receipts live in the instance's temporary storage and are lost when it is
-recycled.
+
+With NORTHSTAR_DATABASE_URL set (a migrated PostgreSQL database) every record is kept and all
+instances see the same ones. Without it each instance has its own temporary storage: a record
+made by one is unknown to the others, and lost when that instance is recycled.
 
 Sign-in: set NORTHSTAR_API_KEYS (see scripts/create_api_key.py) and every request needs a
 key. With neither that nor NORTHSTAR_AUTH=required, anyone may use the demo, unless a model
@@ -18,7 +20,7 @@ key is set: then a key is required, so a stranger can never spend it.
 from __future__ import annotations
 
 import asyncio
-import json
+import hmac
 import os
 import sys
 from pathlib import Path
@@ -28,9 +30,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("NORTHSTAR_DATA_DIR", "/tmp/northstar")
 
-from northstar import config, reliability, security, webapi  # noqa: E402
+from northstar import reliability, security, webapi  # noqa: E402
 from northstar.handlers import AGENT_NAMES, broker_handler, doctor_handler, inspector_handler  # noqa: E402
 from northstar.pipeline import process  # noqa: E402
+from northstar.repo import parse_registry  # noqa: E402
 from northstar.runtime import build_services  # noqa: E402
 from northstar.scoring import Probe  # noqa: E402
 
@@ -52,6 +55,7 @@ SAMPLE_REPLIES: dict[str, str | None] = {
 }
 STATE = {
     "mode": "demo",
+    "persistent": bool(os.environ.get("NORTHSTAR_DATABASE_URL")),
     "background": False,  # a serverless function stops when it has answered, so work finishes inside the request
     "agents": AGENTS,
     "samples": {
@@ -87,10 +91,12 @@ def auth_required() -> bool:
 def services():
     global _services
     if _services is None:
-        config.REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
-        if not config.REGISTRY_PATH.exists():
-            config.REGISTRY_PATH.write_text(json.dumps(REGISTRY))
-        _services = build_services()
+        ready = build_services()
+        listed = {entry.address for entry in ready.repo.load_registry()}
+        for entry in parse_registry(REGISTRY):
+            if entry.address not in listed:
+                ready.repo.upsert_agent(entry)
+        _services = ready
     return _services
 
 
@@ -128,9 +134,12 @@ def handler_for(agent: str):
 
 
 def visitor_id(headers, client_ip: str) -> str:
-    """Tells visitors apart for rate limits and receipts. It holds a network address, so it
-    stays on the server: nothing here may send it to a browser."""
-    return "web:" + (headers.get("X-Forwarded-For", "") or client_ip).split(",")[0].strip()[:60]
+    """Tells visitors apart for rate limits and receipts. It comes from their network address,
+    which is never stored: only a keyed hash is, the same on every instance. Nothing here may
+    send even that to a browser."""
+    address = (headers.get("X-Forwarded-For", "") or client_ip).split(",")[0].strip()
+    key = os.environ.get("NORTHSTAR_WEB_SEED") or os.environ.get("NORTHSTAR_DATABASE_URL") or "temporary storage only"
+    return "web:" + hmac.new(key.encode(), address.encode(), "sha256").hexdigest()[:24]
 
 
 def route(raw: str) -> str:
@@ -159,9 +168,9 @@ class handler(webapi.ApiHandler):  # noqa: N801 (name fixed by the Vercel Python
         return security.authenticate(security.bearer(self.headers.get("Authorization")), KEY_TABLE)
 
     def origin_allowed(self, origin):
-        # Same origin only. Plain http is accepted for a loopback host, so this can be tried locally.
+        # This address, or one the deployment lists. Plain http is accepted for a loopback host, so this can be tried locally.
         host = self.headers.get("Host", "")
-        return origin == f"https://{host}" or (host.split(":")[0] in ("127.0.0.1", "localhost") and origin == f"http://{host}")
+        return origin == f"https://{host}" or origin in webapi.listed_origins() or (host.split(":")[0] in ("127.0.0.1", "localhost") and origin == f"http://{host}")
 
     def snapshot(self, principal):
         data = webapi.base_snapshot(self.repo(), principal, STATE)

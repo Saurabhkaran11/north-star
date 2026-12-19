@@ -1,14 +1,14 @@
 """Local end-to-end check: real uAgents messaging on this machine, offline FakeLLM, no Agentverse.
 
 A buyer agent asks the Inspector to test two targets (one answers, one stays silent), then
-asks the Broker to do a job with them. Prints each reply and exits non-zero on failure.
+asks the Broker to do a job with them, and the Listing Doctor to rewrite a draft. Prints each
+reply and exits non-zero on failure. Set NORTHSTAR_DATABASE_URL to run it on a migrated database.
 
 Run:  python scripts/local_smoke.py
 """
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import tempfile
@@ -25,9 +25,9 @@ from uagents_core.contrib.protocols.chat import (  # noqa: E402
     chat_protocol_spec,
 )
 
-from agents import broker_agent, inspector_agent  # noqa: E402
-from northstar import config  # noqa: E402
+from agents import broker_agent, inspector_agent, listing_doctor_agent  # noqa: E402
 from northstar.fake import FakeLLM  # noqa: E402
+from northstar.repo import get_repository, parse_registry  # noqa: E402
 
 TIMEOUT_S = 4.0
 
@@ -56,20 +56,18 @@ silent = simple_agent("silent-flyer", None)
 inspector = inspector_agent.build(seed="northstar smoke inspector", mailbox=False, llm=FakeLLM(), timeout_s=TIMEOUT_S)
 broker = broker_agent.build(seed="northstar smoke broker", mailbox=False, llm=FakeLLM(), timeout_s=TIMEOUT_S)
 
-config.REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
-config.REGISTRY_PATH.write_text(
-    json.dumps(
-        [
-            {"name": "Good Namer", "address": good.address, "creator": "Lena", "capability": "invents a shop name for a winter pop-up", "price": 10},
-            {"name": "Silent Flyer", "address": silent.address, "creator": "Omar", "capability": "writes flyer text for a shop", "price": 20},
-        ]
-    )
-)
+for entry in parse_registry([
+    {"name": "Good Namer", "address": good.address, "creator": "Lena", "capability": "invents a shop name for a winter pop-up", "price": 10},
+    {"name": "Silent Flyer", "address": silent.address, "creator": "Omar", "capability": "writes flyer text for a shop", "price": 20},
+]):
+    get_repository().upsert_agent(entry)
+doctor = listing_doctor_agent.build(seed="northstar smoke doctor", mailbox=False, llm=FakeLLM())
 
 STEPS = [
     ("inspect good agent", inspector.address, f"{good.address}\nclaim: Invents shop names\nprompt: Give me a shop name for a winter pop-up", ["North Star score: 100/100"]),
     ("inspect silent agent", inspector.address, f"{silent.address}\nclaim: Writes flyers\nprompt: Write flyer text", ["North Star score: 0/100", "did not answer"]),
     ("broker job", broker.address, "I need a shop name and flyer text for my winter pop-up. Budget: 40 credits", ["Frost & Found", "| Good Namer | Lena | 10 | 100/100 | answered", "| Silent Flyer | Omar | 20 | 0/100 | no answer"]),
+    ("listing doctor", doctor.address, "SuperNamer 3000 - the best and fastest namer, works for any business! Price: 10 credits", ["SuperNamer"]),
 ]
 
 buyer = Agent(name="buyer", seed="northstar smoke buyer")
@@ -114,5 +112,5 @@ async def on_ack(ctx: Context, sender: str, msg: ChatAcknowledgement):
 buyer.include(buyer_proto)
 
 if __name__ == "__main__":
-    bureau = Bureau(agents=[good, silent, inspector, broker, buyer], port=8199, log_level="WARNING")
+    bureau = Bureau(agents=[good, silent, inspector, broker, doctor, buyer], port=8199, log_level="WARNING")
     bureau.run()

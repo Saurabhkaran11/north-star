@@ -52,8 +52,8 @@ WEB_PORT = int(os.environ.get("NORTHSTAR_WEB_PORT", "8200"))
 GATEWAY_PORT = int(os.environ.get("NORTHSTAR_GATEWAY_PORT", "8104"))
 TOOLS = webapi.TOOLS
 
-# "background": work carries on after the request that started it, so it can be watched and cancelled.
-STATE: dict = {"mode": "demo" if DEMO else "live", "agents": {}, "samples": {}, "background": True}
+# "persistent": records are still there after a restart. "background": work carries on after the request that started it, so it can be watched and cancelled.
+STATE: dict = {"mode": "demo" if DEMO else "live", "agents": {}, "samples": {}, "background": True, "persistent": not DEMO}
 
 # Known only to this process and the gateway it starts: nothing else can use the gateway.
 GATEWAY_TOKEN = secrets.token_urlsafe(32)
@@ -119,7 +119,7 @@ class Handler(webapi.ApiHandler):
         return principal_for(self.headers.get("Authorization"))
 
     def origin_allowed(self, origin):
-        return origin in {f"http://127.0.0.1:{WEB_PORT}", f"http://localhost:{WEB_PORT}"} | set(filter(None, os.environ.get("NORTHSTAR_ALLOWED_ORIGINS", "").split(",")))
+        return origin in webapi.local_origins(WEB_PORT) | webapi.listed_origins()
 
     def snapshot(self, principal):
         return {**webapi.base_snapshot(get_repository(), principal, STATE), "user": {"id": principal.user_id, "role": principal.role, "auth": AUTH_REQUIRED}}

@@ -228,3 +228,36 @@ async def test_reply_resolves_the_waiting_call_and_undelivered_is_reported():
     failed = await caller.call(FakeCtx(deliver=False), ADDR_B, "q")
     assert not failed.replied and "could not deliver" in failed.error
     assert caller._locks and len(caller._pending) == 0
+
+
+async def test_every_agent_can_take_a_chat_message_with_real_lengths(repo):
+    """Our agents' names, a full-length address and the message ids uAgents makes. A shorter
+    column once made PostgreSQL refuse every chat request to the Inspector and Listing Doctor."""
+    from uuid import uuid4
+
+    from northstar import db
+    from northstar.handlers import AGENT_NAMES
+
+    services = build_services(repo)
+
+    async def handler(text, call):
+        return "done"
+
+    for name in AGENT_NAMES.values():
+        context = request_context(agent=name, sender=ADDR_A, msg_id=str(uuid4()), metadata={}, trusted=set())
+        assert len(context.idempotency_key) <= db.Execution.idempotency_key.type.length  # SQLite does not check
+        assert await process(name=name, text="hello", req=context, services=services, handler=handler, call=no_call) == "done"
+
+
+async def test_model_use_is_kept_with_the_request(services):
+    from northstar import observability
+
+    async def handler(text, call):
+        for ok in (True, False):
+            observability.record_llm(model="claude-opus-5-5", purpose="t", usage={"input_tokens": 1_000_000, "output_tokens": 0}, seconds=1, ok=ok, kind="" if ok else "timeout")
+        return "done"
+
+    await run(services, handler)
+    used = [e for e in services.repo.audit_events() if e["action"] == "model.usage"]
+    assert len(used) == 1 and used[0]["correlation_id"]
+    assert {k: used[0]["data"][k] for k in ("calls", "failed", "input_tokens", "cost_usd")} == {"calls": 2, "failed": 1, "input_tokens": 1_000_000, "cost_usd": 4.0}

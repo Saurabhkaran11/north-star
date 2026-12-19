@@ -15,7 +15,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
@@ -46,7 +46,9 @@ jobs:
         run: |
           NORTHSTAR_DATABASE_URL=$PG/northstar_test alembic upgrade head
           NORTHSTAR_DATABASE_URL=$PG/northstar_test alembic check
-      - name: Tests (files, SQLite and PostgreSQL backends; includes the whole-system test)
+      - name: Install the browser used by the browser tests
+        run: playwright install --with-deps chromium
+      - name: Tests (files, SQLite and PostgreSQL backends; includes the whole-system and browser tests)
         run: pytest -q
         env:
           NORTHSTAR_TEST_DATABASE_URL: ${{ env.PG }}/northstar_test

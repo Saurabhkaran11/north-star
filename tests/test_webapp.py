@@ -87,13 +87,13 @@ def test_without_keys_the_app_behaves_as_before(open_local):
 
 
 def test_every_api_route_needs_a_valid_key(secured):
-    for path in ("/api/data", "/api/metrics", "/api/executions", "/api/audit"):
+    for path in ("/api/data", "/api/metrics", "/api/executions", "/api/audit", "/api/admin"):
         assert secured.call(path)[0] == 401, path
         assert secured.call(path, user="ns_not-a-real-key")[0] == 401, path
     assert secured.call("/api/ask", body=ASK)[0] == 401 and secured.asked == []
     assert secured.call("/healthz")[0] == 200  # health needs no key and says nothing sensitive
     failures = [e for e in repo_module.get_repository().audit_events() if e["action"] == "auth.failed"]
-    assert len(failures) == 9 and all("ns_" not in json.dumps(e) for e in failures)  # the bad key is not logged
+    assert len(failures) == 11 and all("ns_" not in json.dumps(e) for e in failures)  # the bad key is not logged
 
 
 def test_roles_are_enforced(secured):
@@ -103,6 +103,20 @@ def test_roles_are_enforced(secured):
     assert secured.call("/api/metrics", user="root")[0] == 200 and secured.call("/api/audit", user="root")[0] == 200
     status, _, _ = secured.call("/api/ask", user="alice", body=ASK)
     assert status == 200 and secured.asked[0]["user"] == "alice" and secured.asked[0]["correlation_id"].startswith("c_")
+
+
+def test_the_admin_view_is_for_administrators_and_holds_no_secret(secured, monkeypatch):
+    repo = repo_module.get_repository()
+    repo.dead_letter({"execution_id": "x_1", "correlation_id": "c_1", "agent": "northstar-broker", "reason": "interrupted by restart", "at": "t", "summary": "s"})
+    for n in (1, 2):
+        repo.ledger_add({"execution_id": "x_1", "owner": "alice", "agent_address": "a", "kind": "reserve", "amount": n, "at": "t"})
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-not-a-real-key-0000")
+    assert secured.call("/api/admin", user="vera")[0] == 403 and secured.call("/api/admin", user="alice")[0] == 403
+    status, view, _ = secured.call("/api/admin", user="root")
+    assert status == 200 and [d["reason"] for d in view["dead_letters"]] == ["interrupted by restart"]
+    assert [e["amount"] for e in view["ledger"]] == [2, 1]  # newest first
+    text = json.dumps(view)
+    assert "sk-ant" not in text and secured.module.GATEWAY_TOKEN not in text and str(config.DATA_DIR) not in text
 
 
 def test_users_see_only_their_own_receipts(secured):
@@ -204,14 +218,38 @@ def _raw(server, path, user=None):
 
 
 def test_page_and_assets_are_served_and_nothing_else(secured):
-    status, body, headers = _raw(secured, "/")
-    assert status == 200 and b'src="assets/app.js"' in body and b"<script>" not in body  # no inline script: the policy forbids it
+    for page, script in (("/", b'src="/assets/landing.js"'), ("/app", b'src="/assets/app.js"')):
+        status, body, headers = _raw(secured, page)
+        assert status == 200 and script in body and b"<script>" not in body  # no inline script: the policy forbids it
     assert "script-src 'self'" in headers["Content-Security-Policy"] and "frame-ancestors 'none'" in headers["Content-Security-Policy"]
-    for name, kind in (("app.js", "text/javascript"), ("core.js", "text/javascript"), ("app.css", "text/css")):
+    for name, kind in (("app.js", "text/javascript"), ("core.js", "text/javascript"), ("app.css", "text/css"), ("fonts/geist.woff2", "font/woff2"), ("mark.svg", "image/svg+xml")):
         status, body, headers = _raw(secured, f"/assets/{name}")
         assert status == 200 and body and headers["Content-Type"].startswith(kind), name
     for path in ("/assets/", "/assets/missing.js", "/assets/../index.html", "/assets/..%2F..%2F.env", "/assets/%2e%2e/%2e%2e/scripts/webapp.py", "/.env"):
         assert _raw(secured, path)[0] == 404, path
+
+
+def test_files_are_revalidated_compressed_and_answer_head(secured):
+    import gzip
+
+    def ask(path, method="GET", **headers):
+        request = urllib.request.Request(secured.base + path, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return response.status, response.read(), response.headers
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(), e.headers
+
+    status, plain, headers = ask("/assets/core.js")
+    tag = headers["ETag"]
+    assert status == 200 and tag and "Content-Encoding" not in headers
+    assert ask("/assets/core.js", **{"If-None-Match": tag})[:2] == (304, b"")
+    status, packed, headers = ask("/assets/core.js", **{"Accept-Encoding": "gzip"})
+    assert headers["Content-Encoding"] == "gzip" and gzip.decompress(packed) == plain and len(packed) < len(plain) / 2
+    status, body, headers = ask("/", "HEAD")
+    assert status == 200 and body == b"" and int(headers["Content-Length"]) > 1000
+    assert ask("/api/data", "HEAD")[0] == 401  # asking for headers only does not skip the key
+    assert ask("/healthz")[2]["Cache-Control"] == "no-store"  # data is never kept
 
 
 def test_scripts_never_build_html_from_strings():

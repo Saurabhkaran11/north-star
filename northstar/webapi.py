@@ -15,6 +15,8 @@ Executions are the unit of work:
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import re
 import time
@@ -26,12 +28,12 @@ from urllib.parse import parse_qs, urlsplit
 from . import config, observability, reliability, security
 from .broker import APPROVAL_TTL_S
 from .handlers import AGENT_NAMES
-from .repo import Repository, get_repository
+from .repo import JsonRepository, Repository, get_repository
 from .runtime import audit
 
-PAGE = config.REPO_ROOT / "web" / "index.html"
+PAGES = {"/": config.REPO_ROOT / "web" / "index.html", "/index.html": config.REPO_ROOT / "web" / "index.html", "/app": config.REPO_ROOT / "web" / "app.html"}
 ASSETS = config.REPO_ROOT / "web" / "assets"
-ASSET_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+ASSET_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 TOOLS = tuple(AGENT_NAMES)
 MAX_TEXT = 6000
 MAX_BODY = 4 * MAX_TEXT  # bytes; larger requests are refused, not truncated
@@ -115,6 +117,30 @@ def execution_view(repo: Repository, record: dict, *, hide_owner: bool = False) 
     }
 
 
+def admin_view(repo: Repository, overrides: dict | None = None) -> dict:
+    """What an administrator needs to see and nothing that could be used: the settings are
+    named one by one, so a secret added to the configuration can never appear here.
+    `overrides` are settings this server replaces with its own, such as the demo's grader."""
+    return {
+        "dead_letters": repo.dead_letters(100),
+        "ledger": repo.ledger_entries()[-200:][::-1],
+        "settings": {
+            "storage": "files" if isinstance(repo, JsonRepository) else "database",
+            "grader": "offline stand-in" if config.FAKE_LLM else config.MODEL,
+            "effort": config.EFFORT,
+            "reply_timeout_s": config.PROBE_TIMEOUT_S,
+            "model_timeout_s": config.LLM_TIMEOUT_S,
+            "model_attempts": config.LLM_ATTEMPTS,
+            "requests_per_minute": config.RATE_PER_MINUTE,
+            "max_budget": config.MAX_BUDGET,
+            "broker_retries": config.BROKER_RETRIES,
+            "broker_approval": config.BROKER_APPROVAL,
+            "approval_lapses_s": APPROVAL_TTL_S,
+            **(overrides or {}),
+        },
+    }
+
+
 def public(record: dict) -> dict:
     return {k: v for k, v in record.items() if k not in ("sender", "idempotency_key")}
 
@@ -195,6 +221,9 @@ class ApiHandler(BaseHTTPRequestHandler):
     def health(self) -> dict:
         return {}
 
+    def settings(self) -> dict:
+        return {}
+
     def route(self) -> str:
         return self.path.split("?")[0]
 
@@ -265,11 +294,11 @@ class ApiHandler(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 (name fixed by http.server)
         path, repo = self.route(), self.repo()
         one = EXECUTION_PATH.fullmatch(path)
-        if path in ("/", "/index.html"):
-            self._send(200, "text/html; charset=utf-8", PAGE.read_bytes())
+        if path in PAGES:
+            self._file("text/html; charset=utf-8", PAGES[path].read_bytes())
         elif path.startswith("/assets/"):
             found = asset(path)
-            self._send(200, *found) if found else self._not_found()
+            self._file(*found) if found else self._not_found()
         elif path == "/healthz":
             healthy = repo.healthy()
             self._json(200 if healthy else 503, {"ok": healthy, "storage": "ok" if healthy else "unavailable", **self.health()})
@@ -295,8 +324,15 @@ class ApiHandler(BaseHTTPRequestHandler):
         elif path == "/api/audit":
             if self._principal("audit:read"):
                 self._json(200, {"events": repo.audit_events(200)})
+        elif path == "/api/admin":
+            if self._principal("audit:read"):
+                self._json(200, admin_view(repo, self.settings()))
         else:
             self._not_found()
+
+    def do_HEAD(self):  # noqa: N802
+        """Link checkers and uptime monitors ask for headers only."""
+        self.do_GET()
 
     def do_POST(self):  # noqa: N802
         path = self.route()
@@ -374,6 +410,17 @@ class ApiHandler(BaseHTTPRequestHandler):
         self._json(202, execution_view(repo, repo.get_execution(execution_id), hide_owner=self.hide_owner))
 
     # --- responses ---
+    def _file(self, content_type: str, body: bytes) -> None:
+        """A page or asset. The browser keeps it and asks whether it changed, so a deploy shows
+        at once and an unchanged file costs one small answer. Data is never kept (see _send)."""
+        tag = f'"{hashlib.sha256(body).hexdigest()[:20]}"'
+        headers = {"ETag": tag, "Cache-Control": "public, max-age=604800" if content_type.startswith("font/") else "no-cache"}
+        if tag in self.headers.get("If-None-Match", ""):
+            return self._send(304, content_type, b"", headers)
+        if "gzip" in self.headers.get("Accept-Encoding", "") and not content_type.startswith("font/"):
+            body, headers = gzip.compress(body, 6, mtime=0), {**headers, "Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
+        self._send(200, content_type, body, headers)
+
     def _not_found(self) -> None:
         self._send(404, "text/plain; charset=utf-8", b"Not found")
 
@@ -389,13 +436,14 @@ class ApiHandler(BaseHTTPRequestHandler):
             "Content-Type": content_type, "Content-Length": str(len(body)), "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
             # Agent replies are untrusted text; the page only ever inserts them as text.
-            "Content-Security-Policy": "default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-            "font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+            "font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             **(headers or {}),
         }.items():
             self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def log_message(self, *args):
         pass

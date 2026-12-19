@@ -12,5 +12,7 @@ opentelemetry-sdk>=1.46,<2
 # Tests and checks
 pytest>=8
 pytest-asyncio>=1
+playwright>=1.60,<2                # browser tests; then run: playwright install chromium
+axe-playwright-python>=0.1.7,<1    # accessibility rules used by the browser tests
 ruff>=0.17
 pip-audit>=2.10

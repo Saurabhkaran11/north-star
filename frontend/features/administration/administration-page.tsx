@@ -12,12 +12,20 @@ import { DataTable } from "@/components/tables/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ExecutionsTable } from "@/features/overview/executions-table";
-import { useAgents, useAudit, useCan, useExecutions, useHealth, useMetrics, useSnapshot } from "@/hooks/use-north-star";
-import { agentHref, toolName } from "@/lib/agents";
-import { download, num, percent, sentence, shortAddress, toCsv, when } from "@/lib/format";
-import type { AuditEvent, Permission, Role } from "@/types/api";
+import { useAdmin, useAgents, useAudit, useCan, useExecutions, useHealth, useMetrics, useSnapshot } from "@/hooks/use-north-star";
+import { agentHref, jobHref, toolName } from "@/lib/agents";
+import { download, num, percent, plural, sentence, seconds, shortAddress, shorten, toCsv, when } from "@/lib/format";
+import type { AuditEvent, LedgerEntry, Permission, Role } from "@/types/api";
 
-const TABS = [{ key: "", label: "System" }, { key: "registry", label: "Agent registry" }, { key: "executions", label: "Executions" }, { key: "access", label: "Access" }, { key: "audit", label: "Audit log" }];
+const TABS = [
+  { key: "", label: "System" },
+  { key: "registry", label: "Agent registry" },
+  { key: "executions", label: "Executions" },
+  { key: "ledger", label: "Credit ledger" },
+  { key: "access", label: "Access" },
+  { key: "audit", label: "Audit log" },
+  { key: "settings", label: "Settings" },
+];
 
 export function AdministrationPage({ tab }: { tab: string }) {
   const allowed = useCan("audit:read");
@@ -31,8 +39,10 @@ export function AdministrationPage({ tab }: { tab: string }) {
       {tab === "" ? <System /> : null}
       {tab === "registry" ? <Registry /> : null}
       {tab === "executions" ? <QueryView query={executions}>{(rows) => <Panel flush title="All executions" description="Everyone's latest 100 runs."><ExecutionsTable rows={rows} pageSize={15} empty="No executions yet." /></Panel>}</QueryView> : null}
+      {tab === "ledger" ? <Ledger /> : null}
       {tab === "access" ? <Access /> : null}
       {tab === "audit" ? <QueryView query={audit}>{(events) => <AuditLog events={events} />}</QueryView> : null}
+      {tab === "settings" ? <Settings /> : null}
     </>
   );
 }
@@ -42,6 +52,7 @@ function System() {
   const metrics = useMetrics();
   const executions = useExecutions().data ?? [];
   const mode = useSnapshot().data?.mode;
+  const admin = useAdmin();
   const count = (...states: string[]) => executions.filter((x) => states.includes(x.state)).length;
   return (
     <>
@@ -60,7 +71,82 @@ function System() {
           <DataTable label="Requests by agent" rows={Object.entries(m.agents)} rowKey={([name]) => name} empty="No requests counted yet." columns={[{ header: "Agent", cell: ([name]) => <b>{toolName(name)}</b> }, { header: "Requests", numeric: true, cell: ([, v]) => num(v.requests) }, { header: "Failed", numeric: true, cell: ([, v]) => num(v.failed) }, { header: "Failure rate", numeric: true, cell: ([, v]) => percent(v.failed, v.requests) }]} />
         </Panel>
       )}</QueryView>
+      <QueryView query={admin}>{({ dead_letters: deadLetters }) => (
+        <Panel flush title="Dead letters" description="Requests that were accepted but could not be finished. They are kept for review and are not retried by themselves.">
+          <DataTable label="Dead letters" rows={deadLetters} rowKey={(d, i) => `${d.at}${i}`} pageSize={8} sortBy="When" empty="None. Every accepted request was finished or closed." columns={[
+            { header: "When", sort: (d) => d.at, cell: (d) => <span className="whitespace-nowrap">{when(d.at)}</span> },
+            { header: "Agent", cell: (d) => toolName(d.agent) },
+            { header: "Reason", cell: (d) => <span className="wrap-anywhere">{d.reason}</span> },
+            { header: "Request", cell: (d) => <span className="wrap-anywhere">{shorten(d.summary || "", 100)}</span> },
+            { header: "Detail", cell: (d) => <Link className="font-medium hover:underline" href={jobHref(d.execution_id)}>Open</Link> },
+          ]} />
+        </Panel>
+      )}</QueryView>
     </>
+  );
+}
+
+const ENTRY: Record<LedgerEntry["kind"], string> = { reserve: "Set aside", commit: "Paid", release: "Given back" };
+function Ledger() {
+  const admin = useAdmin();
+  const names = new Map(useAgents().map((a) => [a.address, a.name]));
+  return (
+    <QueryView query={admin}>{({ ledger: rows }) => {
+      const total = (kind: LedgerEntry["kind"]) => rows.filter((l) => l.kind === kind).reduce((n, l) => n + l.amount, 0);
+      const setAside = total("reserve"), paid = total("commit"), back = total("release");
+      return (
+        <>
+          <MetricStrip items={[
+            { label: "Set aside", value: num(setAside) },
+            { label: "Paid", value: num(paid) },
+            { label: "Given back", value: num(back) },
+            { label: "Still held", value: num(Math.max(0, setAside - paid - back)), hint: "Set aside, and neither paid nor given back" },
+          ]} />
+          <Panel flush title="Credit ledger" description="The newest 200 entries. Credits are counted by North Star; no money moves."
+            action={<Button variant="outline" onClick={() => download("north-star-ledger.csv", toCsv([["at", "entry", "agent", "credits", "owner", "execution"], ...rows.map((l) => [l.at, ENTRY[l.kind] ?? l.kind, names.get(l.agent_address) ?? l.agent_address, l.amount, l.owner, l.execution_id])]), "text/csv")}>Export (CSV)</Button>}>
+            <DataTable label="Credit ledger" rows={rows} rowKey={(l, i) => `${l.at}${i}`} pageSize={15} sortBy="When" empty="The ledger is empty. An entry is written each time the Broker sets credits aside, pays an agent, or gives credits back." columns={[
+              { header: "When", sort: (l) => l.at, cell: (l) => <span className="whitespace-nowrap">{when(l.at)}</span> },
+              { header: "Entry", sort: (l) => ENTRY[l.kind] ?? l.kind, cell: (l) => <Status tone={l.kind === "commit" ? "ok" : "neutral"}>{ENTRY[l.kind] ?? l.kind}</Status> },
+              { header: "Agent", cell: (l) => <span className="wrap-anywhere">{names.get(l.agent_address) ?? shortAddress(l.agent_address)}</span> },
+              { header: "Credits", numeric: true, sort: (l) => l.amount, cell: (l) => num(l.amount) },
+              { header: "For", cell: (l) => <span className="wrap-anywhere">{l.owner || "unknown"}</span> },
+              { header: "Job", cell: (l) => <Link className="font-medium hover:underline" href={jobHref(l.execution_id)}>Open</Link> },
+            ]} />
+          </Panel>
+        </>
+      );
+    }}</QueryView>
+  );
+}
+
+function Settings() {
+  const admin = useAdmin();
+  const mode = useSnapshot().data?.mode;
+  return (
+    <QueryView query={admin}>{({ settings: s }) => {
+      const rows: [label: string, value: string, setBy: string][] = [
+        ["Mode", mode === "live" ? "Live agents" : "Demo data", "How the server was started"],
+        ["Storage", s.storage === "files" ? "JSON files" : "Database", "NORTHSTAR_DATABASE_URL"],
+        ["Grader", s.grader === "offline stand-in" ? "Offline stand-in, no model is called" : s.grader, "NORTHSTAR_MODEL"],
+        ["Grader effort", s.effort, "NORTHSTAR_EFFORT"],
+        ["Wait for an agent's reply", seconds(s.reply_timeout_s), "NORTHSTAR_PROBE_TIMEOUT_S"],
+        ["Wait for the model", `${seconds(s.model_timeout_s)}, up to ${plural(s.model_attempts, "attempt")}`, "NORTHSTAR_LLM_TIMEOUT_S"],
+        ["Requests allowed", `${num(s.requests_per_minute)} a minute for each person`, "NORTHSTAR_RATE_PER_MINUTE"],
+        ["Largest budget", `${num(s.max_budget)} credits`, "NORTHSTAR_MAX_BUDGET"],
+        ["Broker retries", `${num(s.broker_retries)} for an agent that does not answer`, "NORTHSTAR_BROKER_RETRIES"],
+        ["Broker asks before hiring", s.broker_approval === "off" ? "Only when the request says so" : s.broker_approval, "NORTHSTAR_BROKER_APPROVAL"],
+        ["A plan lapses after", seconds(s.approval_lapses_s), "Fixed"],
+      ];
+      return (
+        <Panel flush title="Settings in use" description={`${mode === "live" ? "As this web server reads them. Agents that run as separate processes read their own environment. " : ""}Change one in the environment and restart. Secrets are never sent to this page.`}>
+          <DataTable label="Settings in use" rows={rows} rowKey={([label]) => label} columns={[
+            { header: "Setting", cell: ([label]) => <b>{label}</b> },
+            { header: "Value", cell: ([, value]) => <span className="wrap-anywhere">{value}</span> },
+            { header: "Set by", cell: ([, , setBy]) => (setBy.startsWith("NORTHSTAR_") ? <code className="font-mono text-[0.8125rem]">{setBy}</code> : setBy) },
+          ]} />
+        </Panel>
+      );
+    }}</QueryView>
   );
 }
 

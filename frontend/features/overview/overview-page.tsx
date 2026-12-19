@@ -54,7 +54,7 @@ export function OverviewPage() {
               <MetricStrip items={[
                 { label: "Agents known", value: num(agents.length), hint: `${agents.filter((a) => a.listed).length} listed for hire` },
                 { label: "Worked as claimed", value: `${agents.filter((a) => a.verdict.key === "pass").length} of ${tested.length}`, hint: "of fully graded agents" },
-                { label: "Average score", value: num(mean(tested.map((a) => a.card!.total))), hint: "latest test of each agent" },
+                { label: "Average score", value: num(mean(tested.filter((a) => a.card!.graded).map((a) => a.card!.total))), hint: "latest test of each agent" },
                 { label: "Executions", value: num(runs.length), hint: `${open} running or waiting` },
                 { label: "Success rate", value: percent(ok, ok + failed.length), hint: "of runs that finished" },
                 { label: "Credits spent", value: num(jobs.reduce((s, j) => s + j.spent, 0)), hint: `across ${plural(jobs.length, "job")}` },
@@ -63,8 +63,8 @@ export function OverviewPage() {
                 <>
                   <div className="grid gap-5 lg:grid-cols-2">
                     <Panel title="Executions" description="Requests handled each day, by how they ended."><OutcomeChart label="Executions by day" days={outcomesByDay(runs)} /></Panel>
-                    <Panel title="Average score" description="Mean of every evaluation run each day.">
-                      <QueryView query={history}>{(h) => <TrendChart label="Average score by day" max={100} points={byDay(Object.values(h).flat().filter((c) => within(c.created_at, period, now))).map((g) => ({ x: g.day, y: mean(g.items.map((c) => c.total)) ?? 0 }))} />}</QueryView>
+                    <Panel title="Average score" description="Mean of every fully graded evaluation, by day.">
+                      <QueryView query={history}>{(h) => <TrendChart label="Average score by day" max={100} points={byDay(Object.values(h).flat().filter((c) => c.graded && within(c.created_at, period, now))).map((g) => ({ x: g.day, y: mean(g.items.map((c) => c.total)) ?? 0 }))} />}</QueryView>
                     </Panel>
                   </div>
                   <Panel flush title="Recent executions" action={<Link href="/broker?tab=executions" className={textLink}>All executions</Link>}><ExecutionsTable rows={runs.slice(0, 6)} empty="No executions in this period." /></Panel>

@@ -52,7 +52,7 @@ export function EvaluationForm({ address }: { address?: string }) {
         <label className="flex w-fit cursor-pointer items-center gap-2"><Checkbox checked={field.value} onCheckedChange={field.onChange} ref={field.ref} />Let the Inspector write the test messages</label>
       )} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Runs of each message" hint="2 or more measures consistency.">{(c) => <NativeSelect {...c} {...register("runs", { valueAsNumber: true })} className="w-full">{options(5)}</NativeSelect>}</Field>
+        <Field label={auto ? "Runs of the first message" : "Runs of each message"} hint={auto ? "Other messages are sent once. 2 or more measures consistency." : "2 or more measures consistency."}>{(c) => <NativeSelect {...c} {...register("runs", { valueAsNumber: true })} className="w-full">{options(5)}</NativeSelect>}</Field>
         {auto ? <Field label="Messages to write">{(c) => <NativeSelect {...c} {...register("cases", { valueAsNumber: true })} className="w-full">{options(3)}</NativeSelect>}</Field> : null}
       </div>
       {canAsk ? null : <ReadOnlyNote />}

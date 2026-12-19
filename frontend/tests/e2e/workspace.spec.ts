@@ -27,7 +27,7 @@ test("the Inspector validates, scores, and the record shows up everywhere", asyn
 
   await evaluate(page, "Flyer Writer");
   await page.goto("/inspector?tab=compare");
-  await expect(page.getByText(/The second scored/)).toBeVisible();
+  await expect(page.getByText(/The later evaluation scored/)).toBeVisible();
 
   await page.goto("/agents");
   await page.getByRole("checkbox", { name: "Compare Shop Namer" }).click();
@@ -93,4 +93,20 @@ test("a saved suite can be reused", async ({ page }) => {
   await page.getByRole("button", { name: "Use", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Agent address" })).toHaveValue("");
   await expect(page.getByRole("textbox", { name: "Test message" })).not.toHaveValue("");
+});
+
+test("links from the earlier interface still open", async ({ page }) => {
+  await page.goto("/app#/marketplace");
+  await expect(page).toHaveURL(/\/marketplace$/);
+  await page.goto("/#/admin/ledger");
+  await expect(page).toHaveURL(/\/administration\?tab=ledger$/);
+});
+
+test("an administrator sees dead letters, the ledger and the settings in use", async ({ page }) => {
+  await page.goto("/administration");
+  await expect(page.getByRole("heading", { name: "Dead letters" })).toBeVisible();
+  await page.goto("/administration?tab=ledger");
+  await expect(page.getByText("no money moves")).toBeVisible();
+  await page.goto("/administration?tab=settings");
+  await expect(page.getByText("NORTHSTAR_MAX_BUDGET")).toBeVisible();
 });

@@ -4,7 +4,7 @@ import { Reply } from "@/components/shared/reply";
 import { Status } from "@/components/shared/status";
 import { DataTable } from "@/components/tables/data-table";
 import { sentence } from "@/lib/format";
-import { parseReview } from "@/lib/listing";
+import { factLines, parseReview } from "@/lib/listing";
 
 const CONFIDENCE = { high: "ok", medium: "warn", low: "bad" } as const;
 
@@ -22,7 +22,7 @@ export function Review({ listing, reply }: { listing: string; reply: string }) {
         <section className="grid content-start gap-2 rounded-lg border border-judged p-3">
           <div className="flex items-center gap-2"><h3 className="font-semibold">After</h3><Status tone="judged">Written by AI</Status></div>
           <Facts items={r.rewritten} />
-          <div><CopyButton text={r.rewritten.map(([k, v]) => `${k}: ${v}`).join("\n")} label="Copy rewritten listing" /></div>
+          <div><CopyButton text={[...r.rewritten.map(([k, v]) => `${k}: ${v}`), ...factLines(listing)].join("\n")} label="Copy rewritten listing" /></div>
         </section>
       </div>
       {r.confidence ? (

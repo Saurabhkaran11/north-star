@@ -6,5 +6,5 @@ export const metadata: Metadata = { title: "Administration" };
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { tab } = await searchParams;
-  return <AdministrationPage tab={pickTab(tab, ["registry", "executions", "access", "audit"])} />;
+  return <AdministrationPage tab={pickTab(tab, ["registry", "executions", "ledger", "access", "audit", "settings"])} />;
 }

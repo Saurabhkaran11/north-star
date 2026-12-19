@@ -13,10 +13,12 @@ export const within = (iso: string, period: PeriodKey, now: number) =>
 
 /** Rows grouped by local calendar day, oldest first. */
 export function byDay<T extends { created_at: string }>(rows: T[]): { day: string; items: T[] }[] {
-  const groups = new Map<string, T[]>();
+  const groups = new Map<string, { day: string; items: T[] }>();
   for (const row of [...rows].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
-    const key = day(row.created_at);
-    groups.set(key, [...(groups.get(key) ?? []), row]);
+    const key = new Date(row.created_at).toDateString(); // with the year; the label leaves it out
+    const group = groups.get(key) ?? { day: day(row.created_at), items: [] };
+    group.items.push(row);
+    groups.set(key, group);
   }
-  return [...groups].map(([key, items]) => ({ day: key, items }));
+  return [...groups.values()];
 }

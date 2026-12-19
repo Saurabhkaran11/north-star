@@ -41,10 +41,10 @@ export function ComparePage({ addresses }: { addresses: string[] }) {
   }
   const rows: Row[] = [
     { label: "Verdict", cell: (a) => <VerdictStatus verdict={a.verdict} /> },
-    { label: "Score", cell: (a) => <ScoreBar card={a.card} />, value: (a) => a.card?.total },
+    { label: "Score", cell: (a) => <ScoreBar card={a.card} />, value: (a) => (a.card?.graded ? a.card.total : null) }, // out of 60 is not comparable
     ...PARTS.map((p): Row => ({ label: p.label, cell: (a) => (!a.card ? "Not tested" : p.source === "judged" && !a.card.graded ? "Not graded" : `${num(a.card.parts[p.key], 1)} of ${p.weight}`), value: (a) => (p.source === "judged" && !a.card?.graded ? null : a.card?.parts[p.key]) })),
     { label: "Answered", cell: (a) => (a.card ? `${a.card.replies} of ${a.card.runs}` : "Not tested") },
-    { label: "Median reply", cell: (a) => seconds(a.card?.median_latency_s), value: (a) => a.card?.median_latency_s, lowWins: true },
+    { label: "Median reply", cell: (a) => seconds(a.card?.median_latency_s), value: (a) => (a.card?.median_latency_s == null ? null : Math.round(a.card.median_latency_s * 10)), lowWins: true },
     { label: "Price", cell: (a) => (a.price == null ? "Not listed" : a.price === 0 ? "Free" : credits(a.price)), value: (a) => a.price, lowWins: true },
     { label: "Creator", cell: (a) => a.creator || "Not stated" },
     { label: "Capability", cell: (a) => a.purpose || "Not stated" },

@@ -58,6 +58,7 @@ function Report({ tool, runs: allRuns, cards: allCards }: { tool: string; runs: 
   const hires = jobs.flatMap((j) => j.hires);
   const delivered = hires.filter((h) => h.delivered);
   const daily = byDay(cards);
+  const gradedByDay = byDay(cards.filter((c) => c.graded));
   const performance = [...new Set([...cards.map((c) => c.address), ...hires.map((h) => h.address)])].map((address) => {
     const tests = cards.filter((c) => c.address === address);
     const hired = hires.filter((h) => h.address === address);
@@ -86,7 +87,7 @@ function Report({ tool, runs: allRuns, cards: allCards }: { tool: string; runs: 
       </div>
       {cards.length ? (
         <div className="grid gap-5 lg:grid-cols-3">
-          <Panel title="Average score by day"><TrendChart label="Average evaluation score by day" max={100} points={daily.map((g) => ({ x: g.day, y: mean(g.items.map((c) => c.total)) ?? 0 }))} /></Panel>
+          <Panel title="Average score by day"><TrendChart label="Average evaluation score by day" max={100} points={gradedByDay.map((g) => ({ x: g.day, y: mean(g.items.map((c) => c.total)) ?? 0 }))} /></Panel>
           <Panel title="Reply time by day" description="Mean of each test's median reply."><TrendChart label="Average reply time by day" unit="s" points={daily.flatMap((g) => { const y = mean(g.items.flatMap((c) => c.median_latency_s ?? [])); return y == null ? [] : [{ x: g.day, y }]; })} /></Panel>
           <Panel title="Evaluation verdicts"><BarList rows={VERDICTS.filter((v) => v.key !== "untested").map((v) => ({ label: v.label, value: cards.filter((c) => verdictOf(c).key === v.key).length }))} /></Panel>
         </div>

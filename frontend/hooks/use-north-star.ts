@@ -6,6 +6,7 @@ import { joinAgents } from "@/lib/agents";
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import { isLive } from "@/lib/executions";
+import { finished } from "@/lib/finished";
 import { useTabSession } from "@/stores/workspace";
 import type { ExecutionAction, ExecutionView, Permission, StartRequest } from "@/types/api";
 
@@ -20,6 +21,7 @@ export const keys = {
   history: ["northstar", "history"] as const,
   metrics: ["northstar", "metrics"] as const,
   audit: ["northstar", "audit"] as const,
+  admin: ["northstar", "admin"] as const,
   health: ["northstar", "health"] as const,
 };
 
@@ -46,11 +48,23 @@ export const useMetrics = () =>
 export const useAudit = () =>
   useQuery({ queryKey: keys.audit, queryFn: ({ signal }) => api.audit(signal), refetchInterval: POLL_MS, enabled: useCan("audit:read") });
 
+export const useAdmin = () =>
+  useQuery({ queryKey: keys.admin, queryFn: ({ signal }) => api.admin(signal), refetchInterval: POLL_MS, enabled: useCan("audit:read") });
+
 /** One execution, followed until it ends. A finished one never changes, so it is not fetched again. */
 export function useExecution(id: string | undefined) {
   return useQuery({
     queryKey: keys.execution(id ?? ""),
-    queryFn: ({ signal }) => api.execution(id!, signal),
+    queryFn: async ({ signal }) => {
+      try {
+        return await api.execution(id!, signal);
+      } catch (error) {
+        // A server without lasting storage forgets finished work. This tab saw it end, so it can still show it.
+        const seen = error instanceof ApiError && error.status === 404 ? finished.get(id!) : undefined;
+        if (seen) return seen;
+        throw error;
+      }
+    },
     enabled: Boolean(id),
     staleTime: ({ state }) => (state.data && !isLive(state.data.execution.state) && state.data.execution.state !== "awaiting_approval" ? Infinity : 0),
     refetchInterval: ({ state }) => {
@@ -67,6 +81,7 @@ function useRecorded() {
   const client = useQueryClient();
   return (view: ExecutionView) => {
     client.setQueryData(keys.execution(view.execution.id), view);
+    finished.keep(view);
     for (const key of [keys.snapshot, keys.executions, keys.history]) void client.invalidateQueries({ queryKey: key });
   };
 }

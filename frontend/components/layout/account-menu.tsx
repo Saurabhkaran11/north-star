@@ -23,7 +23,7 @@ export function AccountMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Account" />}>
-        <span aria-hidden className="grid size-7 place-items-center rounded-full bg-navy text-xs font-semibold text-navy-text">{name.charAt(0).toUpperCase()}</span>
+        <span aria-hidden className="grid size-7 place-items-center rounded-full bg-ink text-xs font-semibold text-ink-text">{name.charAt(0).toUpperCase()}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuGroup>

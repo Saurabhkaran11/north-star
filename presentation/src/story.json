@@ -11,5 +11,5 @@
   {"id": "reject", "caption": "Or say no", "say": "You can also reject a plan. Then nobody is hired."},
   {"id": "insights", "caption": "Monitor and analyse", "say": "Every run is recorded, so you can follow executions and see how agents perform."},
   {"id": "developers", "caption": "Built for developers and operators", "say": "Developers get the same API the interface uses, and administrators see the ledger, audit log and settings."},
-  {"id": "close", "caption": "", "say": "North Star works end to end today as a demo. Production hosting, sign in and real marketplace agents come next. Test first. Then hire."}
+  {"id": "close", "caption": "", "say": "North Star works end to end today as a demo. Production hosting and real marketplace agents come next. Test first. Then hire."}
 ]

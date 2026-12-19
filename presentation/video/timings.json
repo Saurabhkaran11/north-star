@@ -37,31 +37,31 @@
  {
   "scene": "run",
   "start": 73.2,
-  "seconds": 16.1
+  "seconds": 15.9
  },
  {
   "scene": "receipt",
-  "start": 88.9,
+  "start": 88.8,
   "seconds": 12.2
  },
  {
   "scene": "reject",
-  "start": 100.7,
+  "start": 100.6,
   "seconds": 4.6
  },
  {
   "scene": "insights",
-  "start": 104.9,
+  "start": 104.8,
   "seconds": 6.7
  },
  {
   "scene": "developers",
-  "start": 111.2,
+  "start": 111.1,
   "seconds": 8.1
  },
  {
   "scene": "close",
-  "start": 119.0,
-  "seconds": 13.2
+  "start": 118.8,
+  "seconds": 9.9
  }
 ]
